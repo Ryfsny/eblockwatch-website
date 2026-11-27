@@ -80,7 +80,14 @@
     document.body.appendChild(close);
 
     /* a search shows its answers on the right */
-    ask.addEventListener("submit", function () { var f = $("file"); if (f) f.classList.remove("open"); document.body.classList.add("ebwSideOn"); });
+    ask.addEventListener("submit", function () {
+      var f = $("file"); if (f) f.classList.remove("open"); document.body.classList.add("ebwSideOn");
+      /* if Arrivals or Departures is showing, switch back to Members so the answer is not hidden behind it */
+      setTimeout(function () {
+        var m = Array.prototype.filter.call(document.querySelectorAll("#crTabs button"), function (x) { return /Members/.test(x.textContent); })[0];
+        if (m) m.click();
+      }, 0);
+    });
 
     /* a tab that answers with a list opens that list on the right */
     rail.addEventListener("click", function (e) {

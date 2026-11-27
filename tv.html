@@ -16,7 +16,7 @@
     .then(function (r) { return r.json(); })
     .then(function (j) {
       if (!j || !j.html) throw new Error("empty");
-      document.open(); document.write(j.html + '<script src="/tv.js?v=1"><\/script>'); document.close();
+      document.open(); document.write(j.html + '<script src="/tv.js?v=2"><\/script>'); document.close();
     })
     .catch(function () {
       document.getElementById("wait").textContent = "The TV screen could not load. Check your internet, then reload. If it keeps failing, tell Claude.";
