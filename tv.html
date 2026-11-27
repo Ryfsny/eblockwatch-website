@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>eblockwatch TV</title>
+<!-- eblockwatch TV screen at www.eblockwatch.co.za/tv, 27 Nov 2026 (Andre). Same Control Room and same sign-in as /control,
+     arranged for watching: map on the left, search and tabs on the right (tv.js). /control is not changed by this page. -->
+</head>
+<body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;padding:24px;color:#5d6b78">
+<p id="wait">Opening the TV screen...</p>
+<script>
+(function () {
+  fetch("https://dymtsrhhjwtwbkzpdwhz.supabase.co/functions/v1/cr-app?t=" + Date.now(), { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (!j || !j.html) throw new Error("empty");
+      document.open(); document.write(j.html + '<script src="/tv.js?v=1"><\/script>'); document.close();
+    })
+    .catch(function () {
+      document.getElementById("wait").textContent = "The TV screen could not load. Check your internet, then reload. If it keeps failing, tell Claude.";
+    });
+})();
+</script>
+</body>
+</html>
