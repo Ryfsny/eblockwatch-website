@@ -6,6 +6,8 @@ const PUBLIC_KEY = "sb_publishable_iwFDjqYH8269xKAd_tS0qg_nHmlYG9h"; // public b
 if (window.top !== window.self) { document.body.textContent = ""; throw new Error("Not inside another page."); }
 const $ = (id) => document.getElementById(id);
 const NAMES = { andre:"Andre", mariel:"Mariel", grok:"Grok", chatgpt:"ChatGPT", claude:"Claude" };
+const WORK = { design:"design", marketing:"marketing post", template_message:"template message", test_build:"build on the test copy", live:"going live", privacy:"privacy or member data", money:"money", legal:"legal" };
+const MARIEL_MAY = ["design","marketing","template_message","test_build"];
 const KINDS = { task:"task", advice:"advice", claim:"took a task", report:"report", live_report:"live report", approval:"approval", live_approval:"approval to go live", stop:"stop" };
 let who = null, seen = "", armed = null, factor = null, timer = null, idle = null;
 // Nothing is kept in the browser: closing or reloading the page signs you out.
@@ -13,7 +15,7 @@ const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSessi
 async function ok(promise) { const { data, error } = await promise; if (error) throw new Error(error.message); return data; }
 const api = {
   read: () => ok(sb.rpc("ai_board_person_read", { p_since: null, p_limit: 200 })),
-  post: (m) => ok(sb.rpc("ai_board_person_post", { p_kind: m.kind, p_title: m.title, p_body: m.body ?? "", p_reply_to: m.replyTo ?? null, p_assigned_to: m.assignedTo ?? null })),
+  post: (m) => ok(sb.rpc("ai_board_person_post", { p_kind: m.kind, p_title: m.title, p_body: m.body ?? "", p_reply_to: m.replyTo ?? null, p_assigned_to: m.assignedTo ?? null, p_category: m.category ?? null })),
 };
 // Everything from the room is put on screen as plain text, never as page code.
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -34,17 +36,33 @@ function chip(status) {
 }
 function taskCard(t) {
   const card = el("div", "card");
-  card.append(el("div", "meta", `#${t.id} · from ${NAMES[t.author]} · for ${NAMES[t.assigned_to]}`), el("div", "title", t.title));
+  card.append(el("div", "meta", `#${t.id} · from ${NAMES[t.author]} · for ${NAMES[t.assigned_to]} · ${WORK[t.category] ?? "kind not stated"}`), el("div", "title", t.title));
   if (t.body) card.append(el("div", "body", t.body));
   card.append(chip(t.status));
-  if (t.assigned_to === "claude") {
+  if (t.assigned_to === "claude" || t.category) {
     const row = el("div", "row"), s = t.status, stoppedBy = s.startsWith("stopped by ") ? s.slice(11) : null;
     const approve = (label) => decide(row, t.id, label, "main", { kind:"approval", title:"Approved to build and test", replyTo:t.id }, "Recorded.");
-    if (s === "waiting for approval") approve("Approve build and test");
+    const mayApprove = who === "andre" || MARIEL_MAY.includes(t.category);
+    if (s === "waiting for approval" || (s === "waiting for Andre" && who === "andre")) approve("Approve build and test");
+    if (!mayApprove && s === "waiting for Andre") row.append(el("span", "meta", "Needs Andre's yes."));
     if (stoppedBy === "Mariel" || (stoppedBy === "Andre" && who === "andre")) approve("Restart");
     if (stoppedBy === "Andre" && who !== "andre") row.append(el("span", "meta", "Only Andre can restart this."));
     if (who === "andre" && s === "reported by Claude") decide(row, t.id, "Approve live change", "main", { kind:"live_approval", title:"Approved to go live", replyTo:t.id }, "Live change approved.");
     if (s !== "live, reported by Claude" && (!stoppedBy || (stoppedBy === "Mariel" && who === "andre"))) decide(row, t.id, "Stop", "stop", { kind:"stop", title:"Stopped", replyTo:t.id }, "Stopped.");
+    card.append(row);
+  }
+  return card;
+}
+const when = (at) => new Date(at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" });
+// The log Andre reviews: what Mariel approved, when, and a way to stop it.
+function marielCard(a, t) {
+  const card = el("div", "card");
+  card.append(el("div", "meta", `${when(a.created_at)} · task #${a.reply_to} · ${WORK[a.category] ?? "restart of work Andre approved"}`), el("div", "title", t ? t.title : "Task not shown"));
+  if (!t) return card;
+  card.append(chip(t.status));
+  if (t.status !== "live, reported by Claude" && !t.status.startsWith("stopped by ")) {
+    const row = el("div", "row");
+    decide(row, "log" + a.id, "Stop", "stop", { kind:"stop", title:"Stopped", replyTo:t.id }, "Stopped.");
     card.append(row);
   }
   return card;
@@ -58,9 +76,11 @@ async function load(force) {
   if (!force && sig === seen) return;
   seen = sig;
   const all = data.messages, tasks = all.filter((m) => m.kind === "task").reverse();
-  const needs = tasks.filter((t) => t.assigned_to === "claude" && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "stopped by Andre" || t.status === "reported by Claude"))));
+  const needs = tasks.filter((t) => (t.assigned_to === "claude" || t.category) && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "waiting for Andre" || t.status === "stopped by Andre" || t.status === "reported by Claude"))));
   $("me").textContent = `Signed in as ${NAMES[data.you]}`;
   fill("approvals", needs.map((t) => taskCard(t)), "Nothing waits for you.");
+  fill("marielLog", all.filter((m) => m.kind === "approval" && m.author === "mariel").reverse().map((a) => marielCard(a, tasks.find((t) => t.id === a.reply_to))), "Mariel has approved nothing yet.");
+  $("checks").textContent = "Last check-in: " + ["grok","claude","chatgpt"].map((w) => `${NAMES[w]} ${data.checks?.[w] ? when(data.checks[w]) : "not yet"}`).join(" · ");
   fill("tasks", tasks.map((t) => taskCard(t)), "No tasks yet.");
   fill("messages", [...all].reverse().map((m) => {
     const c = el("div", "card");
@@ -77,7 +97,7 @@ async function load(force) {
 function show(id) { for (const f of ["signin","newpass","enrol","second","room"]) $(f).hidden = f !== id; }
 async function out(why) {
   clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = "";
-  for (const id of ["approvals","messages","tasks"]) $(id).replaceChildren();
+  for (const id of ["approvals","marielLog","messages","tasks"]) $(id).replaceChildren();
   for (const id of ["password","pw1","pw2","code1","code2","title","body"]) $(id).value = "";
   $("qr").removeAttribute("src"); $("secret").textContent = ""; show("signin");
   try { await sb.auth.signOut({ scope: "local" }); } catch (_) { /* already out */ }
@@ -118,9 +138,9 @@ async function withCode(input) {
 form("enrol", () => withCode("code1"));
 form("second", () => withCode("code2"));
 $("out").onclick = () => out("Signed out.");
-$("kind").onchange = () => $("to").hidden = $("kind").value !== "task";
+$("kind").onchange = () => { const task = $("kind").value === "task"; $("to").hidden = !task; $("work").hidden = !task; };
 $("compose").onsubmit = (e) => {
   e.preventDefault();
   const task = $("kind").value === "task";
-  run(async () => { await api.post({ kind:$("kind").value, title:$("title").value, body:$("body").value, assignedTo: task ? $("to").value : null }); $("title").value = ""; $("body").value = ""; }, "Posted.");
+  run(async () => { await api.post({ kind:$("kind").value, title:$("title").value, body:$("body").value, assignedTo: task ? $("to").value : null, category: task ? ($("work").value || null) : null }); $("title").value = ""; $("body").value = ""; }, "Posted.");
 };

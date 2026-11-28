@@ -29,6 +29,7 @@
   .chip.wait { color:var(--wait); } .chip.stopped { color:var(--stop); } .chip.ok { color:var(--ok); }
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .compose { display:grid; gap:8px; }
+  .checks { padding:0 16px 12px; }
   details { margin:0 16px 24px; } details .row button { font-size:14px; border-style:dashed; }
   #note { position:fixed; left:16px; right:16px; bottom:16px; max-width:520px; margin:auto; background:var(--ink); color:var(--bg); border-radius:10px; padding:12px 14px; display:none; }
   [hidden] { display:none !important; }
@@ -72,13 +73,15 @@
 </form>
 <div id="room" hidden>
   <header><h1>eblockwatch Room</h1><div class="meta"><span id="me"></span> <button id="out">Sign out</button></div></header>
+  <div class="meta checks" id="checks"></div>
   <nav class="tabs" id="tabs"></nav>
   <main>
-    <section id="s0" class="on"><h2>Approvals</h2><div id="approvals"></div></section>
+    <section id="s0" class="on"><h2>Approvals</h2><div id="approvals"></div><h2>Approved by Mariel</h2><div id="marielLog"></div></section>
     <section id="s1"><h2>Messages</h2>
       <form class="card compose" id="compose">
         <select id="kind"><option value="advice">Write advice</option><option value="task">Assign a task</option></select>
         <select id="to" hidden><option value="claude">to Claude</option><option value="grok">to Grok</option><option value="chatgpt">to ChatGPT</option><option value="andre">to Andre</option><option value="mariel">to Mariel</option></select>
+        <select id="work" hidden><option value="">Kind of work: not stated (Andre approves)</option><option value="design">Design, layout or wording of the room</option><option value="marketing">Marketing post</option><option value="template_message">Member message from an agreed template</option><option value="test_build">Build or test on the test copy</option><option value="live">Going live on the real system</option><option value="privacy">Member data, privacy or POPIA</option><option value="money">Money</option><option value="legal">Contracts or legal</option></select>
         <input id="title" placeholder="Short heading" maxlength="160" required>
         <textarea id="body" rows="3" placeholder="Message (no member details, numbers or emails)" maxlength="4000"></textarea>
         <button class="main">Post</button>
