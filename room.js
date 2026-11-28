@@ -1,0 +1,126 @@
+"use strict";
+// The eblockwatch room. Signs in with email, password and a 6-digit authenticator code. Every rule is enforced by
+// the room's own database; this page only shows and asks.
+const URL_ = "https://fxtiizplzmcnprnpagop.supabase.co";
+const PUBLIC_KEY = "sb_publishable_iwFDjqYH8269xKAd_tS0qg_nHmlYG9h"; // public by design; it opens nothing without a sign-in
+if (window.top !== window.self) { document.body.textContent = ""; throw new Error("Not inside another page."); }
+const $ = (id) => document.getElementById(id);
+const NAMES = { andre:"Andre", mariel:"Mariel", grok:"Grok", chatgpt:"ChatGPT", claude:"Claude" };
+const KINDS = { task:"task", advice:"advice", claim:"took a task", report:"report", live_report:"live report", approval:"approval", live_approval:"approval to go live", stop:"stop" };
+let who = null, seen = "", armed = null, factor = null, timer = null, idle = null;
+// Nothing is kept in the browser: closing or reloading the page signs you out.
+const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
+async function ok(promise) { const { data, error } = await promise; if (error) throw new Error(error.message); return data; }
+const api = {
+  read: () => ok(sb.rpc("ai_board_person_read", { p_since: null, p_limit: 200 })),
+  post: (m) => ok(sb.rpc("ai_board_person_post", { p_kind: m.kind, p_title: m.title, p_body: m.body ?? "", p_reply_to: m.replyTo ?? null, p_assigned_to: m.assignedTo ?? null })),
+};
+// Everything from the room is put on screen as plain text, never as page code.
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+let noteTimer;
+function note(t) { const n = $("note"); n.textContent = t; n.style.display = "block"; clearTimeout(noteTimer); noteTimer = setTimeout(() => n.style.display = "none", 6000); }
+async function run(fn, done) { try { await fn(); if (done) note(done); await load(true); } catch (e) { note(e.message); } }
+
+// A decision needs two taps.
+function decide(row, id, label, cls, message, done) {
+  const b = el("button", cls, armed === id + label ? "Tap again to confirm" : label);
+  b.type = "button";
+  b.onclick = () => { if (armed !== id + label) { armed = id + label; load(true); return; } armed = null; run(() => api.post(message), done); };
+  row.append(b);
+}
+function chip(status) {
+  const c = /^stopped/.test(status) ? "stopped" : /^waiting/.test(status) ? "wait" : /approved|live/.test(status) ? "ok" : "";
+  return el("span", "chip " + c, status);
+}
+function taskCard(t) {
+  const card = el("div", "card");
+  card.append(el("div", "meta", `#${t.id} · from ${NAMES[t.author]} · for ${NAMES[t.assigned_to]}`), el("div", "title", t.title));
+  if (t.body) card.append(el("div", "body", t.body));
+  card.append(chip(t.status));
+  if (t.assigned_to === "claude") {
+    const row = el("div", "row"), s = t.status, stoppedBy = s.startsWith("stopped by ") ? s.slice(11) : null;
+    const approve = (label) => decide(row, t.id, label, "main", { kind:"approval", title:"Approved to build and test", replyTo:t.id }, "Recorded.");
+    if (s === "waiting for approval") approve("Approve build and test");
+    if (stoppedBy === "Mariel" || (stoppedBy === "Andre" && who === "andre")) approve("Restart");
+    if (stoppedBy === "Andre" && who !== "andre") row.append(el("span", "meta", "Only Andre can restart this."));
+    if (who === "andre" && s === "reported by Claude") decide(row, t.id, "Approve live change", "main", { kind:"live_approval", title:"Approved to go live", replyTo:t.id }, "Live change approved.");
+    if (s !== "live, reported by Claude" && (!stoppedBy || (stoppedBy === "Mariel" && who === "andre"))) decide(row, t.id, "Stop", "stop", { kind:"stop", title:"Stopped", replyTo:t.id }, "Stopped.");
+    card.append(row);
+  }
+  return card;
+}
+function fill(id, nodes, empty) { const box = $(id); box.replaceChildren(...(nodes.length ? nodes : [el("div", "card meta", empty)])); }
+
+async function load(force) {
+  if (!who) return;
+  const data = await api.read();
+  const sig = JSON.stringify(data);
+  if (!force && sig === seen) return;
+  seen = sig;
+  const all = data.messages, tasks = all.filter((m) => m.kind === "task").reverse();
+  const needs = tasks.filter((t) => t.assigned_to === "claude" && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "stopped by Andre" || t.status === "reported by Claude"))));
+  $("me").textContent = `Signed in as ${NAMES[data.you]}`;
+  fill("approvals", needs.map((t) => taskCard(t)), "Nothing waits for you.");
+  fill("tasks", tasks.map((t) => taskCard(t)), "No tasks yet.");
+  fill("messages", [...all].reverse().map((m) => {
+    const c = el("div", "card");
+    c.append(el("div", "meta", `#${m.id} · ${NAMES[m.author]} · ${KINDS[m.kind]}${m.reply_to ? " · answers #" + m.reply_to : ""} · ${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`), el("div", "title", m.title));
+    if (m.body) c.append(el("div", "body", m.body));
+    return c;
+  }), "No messages yet.");
+  const labels = [`Approvals (${needs.length})`, `Messages (${all.length})`, `Tasks (${tasks.length})`];
+  const on = [0,1,2].find((i) => $("s" + i).classList.contains("on")) ?? 0;
+  $("tabs").replaceChildren(...labels.map((l, i) => { const b = el("button", i === on ? "on" : "", l); b.type = "button";
+    b.onclick = () => { [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === i)); load(true); }; return b; }));
+}
+
+function show(id) { for (const f of ["signin","newpass","enrol","second","room"]) $(f).hidden = f !== id; }
+async function out(why) {
+  clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = "";
+  for (const id of ["approvals","messages","tasks"]) $(id).replaceChildren();
+  for (const id of ["password","pw1","pw2","code1","code2","title","body"]) $(id).value = "";
+  $("qr").removeAttribute("src"); $("secret").textContent = ""; show("signin");
+  try { await sb.auth.signOut({ scope: "local" }); } catch (_) { /* already out */ }
+  if (why) note(why);
+}
+// Signed out after 30 minutes without a touch.
+function touched() { if (!who) return; clearTimeout(idle); idle = setTimeout(() => out("Signed out after 30 minutes."), 30 * 60 * 1000); }
+document.addEventListener("pointerdown", touched); document.addEventListener("keydown", touched);
+async function openRoom() {
+  const data = await api.read();           // refused unless this login is on the room's list and passed the code
+  who = data.you; show("room"); touched(); await load(true);
+  timer = setInterval(() => load(false).catch((e) => note(e.message)), 7000);
+}
+function form(id, fn) { $(id).onsubmit = async (e) => { e.preventDefault(); const b = $(id).querySelector("button"); b.disabled = true; try { await fn(); } catch (err) { note(err.message); } finally { b.disabled = false; } }; }
+async function enrol() {
+  const list = await ok(sb.auth.mfa.listFactors());
+  for (const f of list.all ?? []) if (f.status !== "verified") await ok(sb.auth.mfa.unenroll({ factorId: f.id }));
+  const made = await ok(sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "eblockwatch room" }));
+  factor = made.id; $("qr").src = made.totp.qr_code; $("secret").textContent = made.totp.secret; show("enrol");
+}
+form("signin", async () => {
+  await ok(sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value }));
+  $("password").value = "";
+  const list = await ok(sb.auth.mfa.listFactors());
+  const set = (list.totp ?? []).find((f) => f.status === "verified");
+  if (set) { factor = set.id; show("second"); $("code2").focus(); } else show("newpass");
+});
+form("newpass", async () => {
+  if ($("pw1").value !== $("pw2").value) throw new Error("The two passwords are not the same.");
+  await ok(sb.auth.updateUser({ password: $("pw1").value }));
+  $("pw1").value = $("pw2").value = ""; await enrol();
+});
+async function withCode(input) {
+  await ok(sb.auth.mfa.challengeAndVerify({ factorId: factor, code: $(input).value.trim() }));
+  $(input).value = ""; $("qr").removeAttribute("src"); $("secret").textContent = "";
+  try { await openRoom(); } catch (e) { await out("Your login is not on the room's list yet. Ask Andre."); }
+}
+form("enrol", () => withCode("code1"));
+form("second", () => withCode("code2"));
+$("out").onclick = () => out("Signed out.");
+$("kind").onchange = () => $("to").hidden = $("kind").value !== "task";
+$("compose").onsubmit = (e) => {
+  e.preventDefault();
+  const task = $("kind").value === "task";
+  run(async () => { await api.post({ kind:$("kind").value, title:$("title").value, body:$("body").value, assignedTo: task ? $("to").value : null }); $("title").value = ""; $("body").value = ""; }, "Posted.");
+};
