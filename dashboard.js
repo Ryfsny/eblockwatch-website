@@ -281,6 +281,15 @@
     form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBox) return; go.disabled = true; opts.onBox(v); };
     form.append(el("span", "macgyver-label", "🧰 MacGyver box"), input, go);
     wrap.append(form);
+    // HOW IT WORKS, BRIEF AND FOLDED AWAY (Andre, 1 Dec: "very brief, pointed... I don't like cluttered writing").
+    const how = el("details", "how macgyver-how"); how.append(el("summary", "", "How the box works"));
+    const steps = el("ol", "");
+    for (const t of ["Drop a problem or a question in the box.", "Claude answers under it. Tap the entry to read.", "Reply there to talk it through.",
+      "The OK: Mariel for architecture, Andre for the rest.", "It becomes a job. The other one says yes.", "No job needed? Press \"Answered: close it\"."]) steps.append(el("li", "", t));
+    const key = el("div", "macgyver-sum");
+    for (const [k, word] of [["amber", "Claude to answer"], ["red", "your OK needed"], ["green", "solved"]]) { const i = el("span", "legend-item"); i.append(dot(k), el("span", "", " " + word)); key.append(i); }
+    how.append(steps, key, el("p", "meta", "Claude answers when Andre speaks to it, and each morning."));
+    wrap.append(how);
     // THE BOX IS AN INDEX (Andre, 1 Dec): "as soon as [it] has been triaged, it mustn't disappear... It must fall in under a
     // listing of color of where those problems are... once they turn green, the problem is solved." Every entry stays.
     // THE BOX IS A THINK TANK, AND THE LINE TO CLAUDE (Andre, 1 Dec): "Claude should answer the stuff that goes into the
