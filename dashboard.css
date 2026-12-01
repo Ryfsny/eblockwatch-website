@@ -22,7 +22,7 @@ button.small, select.small { padding:4px 8px; font-size:13px; }
 .whatnow { border-color: var(--accent); border-width:2px; margin-top:10px; }
 @media (max-width: 1100px) { .tiles, .people { grid-template-columns: repeat(3, minmax(0,1fr)); } }
 @media (max-width: 820px) {
-  .dash-pics { grid-template-columns: 1fr; } .pic.dart { display:none; }
+  .dash-pics { grid-template-columns: 1fr; }
   .tiles, .people { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .dash-title { font-size:22px; }
 }
@@ -81,4 +81,11 @@ main.focus #tasksHead { font-size:20px; color:var(--ink); }
 .date-chip.undated { background:transparent !important; border:1px dashed var(--soft); color:var(--soft); font-weight:600; }
 .macgyver { background:var(--card); border:2px solid var(--line); border-radius:12px; padding:10px 12px; margin-top:10px; }
 .macgyver-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .macgyver-label { font-weight:800; white-space:nowrap; } .macgyver-form input { flex:1; min-width:12em; }
-.macgyver-list { margin-top:8px; display:grid; gap:4px; } .macgyver-item { display:flex; gap:8px; align-items:baseline; font-size:14px; } .macgyver-item span:last-child { white-space:pre-wrap; overflow-wrap:anywhere; }
+.macgyver-sum { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:14px; } .macgyver-list { margin-top:6px; display:grid; gap:5px; }
+.macgyver-item { display:flex; gap:8px; align-items:center; font-size:14px; text-align:left; width:100%; border:2px solid; border-radius:10px; padding:6px 10px; color:#111; font-family:inherit; }
+button.macgyver-item { cursor:pointer; } .macgyver-text { flex:1; overflow-wrap:anywhere; } .macgyver-says { font-weight:800; white-space:nowrap; }
+.macgyver-solved summary { cursor:pointer; font-weight:700; padding:4px 0; } .macgyver-solved .macgyver-item { margin-top:5px; }
+@media (max-width: 820px) { .pic.dart svg { max-width:340px; margin:0 auto; } .macgyver-item { flex-wrap:wrap; } .macgyver-says { white-space:normal; } }
+.dash-pics { margin-top:10px; } .hit { cursor:pointer; outline:none; } .hit:hover polygon, .hit:hover > circle { filter:brightness(.95); } .hit:focus-visible polygon, .hit:focus-visible > circle { stroke:#111; stroke-width:5; }
+.index-line { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:10px 0 2px; } .index-go { display:inline-flex; gap:8px; align-items:center; font-size:17px; font-weight:800; padding:8px 16px; border:3px solid; border-radius:12px; color:#111; cursor:pointer; }
+.index-arrow { color:#d9432f; font-size:20px; } .index-n { background:#d9432f; color:#fff; border-radius:999px; min-width:1.7em; text-align:center; padding:1px 6px; } .index-ok { font-weight:700; }

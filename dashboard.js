@@ -62,6 +62,8 @@
   function compute(data) {
     const filing = data.filing || {}, progress = data.progress || {}, thinking = data.thinking || {}, allSteps = data.steps || {}, agree = data.agree || {};
     const today = new Date().toISOString().slice(0, 10);
+    // THE LAYER OF A JOB (Andre, 1 Dec): the layers are the order of priority, the bottom of the pyramid first.
+    const tileBand = {}; for (const tl of data.tiles || []) tileBand[tl.key] = BANDS.findIndex((b) => b.key === tl.band);
     // Every task comes in data.tasks (so an old task never falls off the page); older servers send them in messages.
     const tasks = (data.tasks || (data.messages || []).filter((m) => m.kind === "task")).map((t) => {
       const f = filing[t.id] || {}, p = progress[t.id], ws = thinking[t.id] || {}, steps = allSteps[t.id] || [], ag = agree[t.id] || {};
@@ -134,7 +136,7 @@
       else if (waiting.length) { robot = "amber"; need = why; }
       else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
       else if (dateRobot === "amber") { robot = "amber"; need = "due soon"; }
-      return { ...t, robot, need, eta, etaProposed, dateRobot, waiting, finished, isRule, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
+      return { ...t, robot, need, eta, etaProposed, dateRobot, waiting, finished, isRule, band: f.tile && tileBand[f.tile] >= 0 ? tileBand[f.tile] : 99, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
         steps, kept, bKept, pending, total, bTotal, openSteps: open.length, nextStep: open[0] || null, opened, signed, hit, counted, done, bullseye, bullseyeDone,
         percent, setByHand: !!p && !kept.length, note: p ? p.note : "" };
     });
@@ -157,7 +159,8 @@
     const unfiled = jobs.filter((t) => !t.tile && !t.stopped);
     const bands = BANDS.map((b) => {
       const mine = tiles.filter((t) => t.band === b.key && t.percent != null), all = tiles.filter((t) => t.band === b.key);
-      return { ...b, tiles: all, robot: worst(all.map((t) => t.robot)), percent: avg(mine.map((t) => t.percent)) };
+      const bandJobs = all.flatMap((t) => t.tasks).filter((t) => !t.isRule);
+      return { ...b, n: BANDS.indexOf(b) + 1, tiles: all, jobs: bandJobs, counts: count(bandJobs), robot: worst(all.map((t) => t.robot)), percent: avg(mine.map((t) => t.percent)) };
     });
     const withTasks = tiles.filter((t) => t.percent != null), withB = tiles.filter((t) => t.bullseye != null);
     const pyramid = { percent: avg(withTasks.map((t) => t.percent)), bullseye: avg(withB.map((t) => t.bullseye)), counted: withTasks.length, bands,
@@ -166,7 +169,7 @@
     for (const who of PEOPLE) {
       // What is in a person's box: what they own, and what waits for their own yes or sign-off. Emergencies first.
       const mine = jobs.filter((t) => t.waiting.includes(who) || owns(t, who));
-      const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => (b.waiting.includes(who) ? 1 : 0) - (a.waiting.includes(who) ? 1 : 0) || RANK[b.robot] - RANK[a.robot] || a.id - b.id);
+      const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => (b.waiting.includes(who) ? 1 : 0) - (a.waiting.includes(who) ? 1 : 0) || a.band - b.band || RANK[b.robot] - RANK[a.robot] || a.id - b.id);
       people[who] = { who, name: NAMES[who], total: mine.length, done: mine.length - open.length, open: open.length, counts: count(open), robot: open.length ? worst(open.map((t) => t.robot)) : "green",
         percent: mine.length ? Math.round((mine.length - open.length) * 100 / mine.length) : null, next: open[0] || null, list: open };
     }
@@ -276,14 +279,34 @@
     form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBox) return; go.disabled = true; opts.onBox(v); };
     form.append(el("span", "macgyver-label", "🧰 MacGyver box"), input, go);
     wrap.append(form);
-    const items = (data.messages || []).filter((m) => m.kind === "advice" && /^MacGyver:/i.test(m.title || ""));
-    const open = items.filter((m) => !c.tasks.some((t) => t.reply_to === m.id));
+    // THE BOX IS AN INDEX (Andre, 1 Dec): "as soon as [it] has been triaged, it mustn't disappear... It must fall in under a
+    // listing of color of where those problems are... once they turn green, the problem is solved." Every entry stays.
+    // Not sorted yet: amber. Sorted: the colour of the job it became, and a tap brings that job up. Solved: green, at the bottom.
+    const items = data.box || (data.messages || []).filter((m) => m.kind === "advice" && /^MacGyver:/i.test(m.title || ""));
     if (items.length) {
+      const rows = items.map((m) => {
+        const jobs = c.tasks.filter((t) => t.reply_to === m.id), live = jobs.filter((t) => !t.finished);
+        const job = live.slice().sort((x, y) => RANK[y.robot] - RANK[x.robot])[0] || jobs[0] || null;
+        const robot = !jobs.length ? "amber" : live.length ? worst(live.map((t) => t.robot)) : "green";
+        return { m, job, robot, says: !jobs.length ? "to be sorted" : robot === "green" && !live.length ? "solved" : `job #${job.id}: ${job.need}` };
+      }).sort((x, y) => RANK[y.robot] - RANK[x.robot] || y.m.id - x.m.id);
+      const n = (k) => rows.filter((r) => r.robot === k).length, sum = el("div", "macgyver-sum");
+      for (const [k, word] of [["red", "need a person"], ["amber", "being sorted or worked"], ["green", "solved"]]) { const i = el("span", "legend-item"); i.append(dot(k), el("strong", "", String(n(k))), el("span", "", " " + word)); sum.append(i); }
+      const line = (r) => {
+        const row = el(r.job ? "button" : "div", "macgyver-item"); if (r.job) { row.type = "button"; row.onclick = () => opts.onPick("__task_" + r.job.id); }
+        row.style.borderColor = LIT[r.robot]; row.style.background = tint(r.robot);
+        const words = String(r.m.body || r.m.title.replace(/^MacGyver:\s*/i, "")).replace(/\s+/g, " ");
+        row.append(dot(r.robot), el("span", "macgyver-text", `${NAMES[r.m.author] || r.m.author}: ${words.length > 160 ? words.slice(0, 157) + "..." : words}`), el("span", "macgyver-says", (r.robot === "green" ? "✓ " : r.job ? "→ " : "") + r.says));
+        return row;
+      };
       const list = el("div", "macgyver-list");
-      for (const m of open.slice().reverse()) { const row = el("div", "macgyver-item"); row.append(dot("amber"), el("span", "", `${NAMES[m.author] || m.author}: ${m.body || m.title.replace(/^MacGyver:\s*/i, "")}`)); list.append(row); }
-      if (items.length - open.length) list.append(el("div", "meta", `${items.length - open.length} sorted into jobs`));
-      if (open.length) list.prepend(el("div", "meta", `${open.length} waiting to be sorted`));
-      wrap.append(list);
+      // The diagrams stay near the top: the five most urgent entries show, the rest fold away under "more".
+      const openRows = rows.filter((x) => x.robot !== "green");
+      for (const r of openRows.slice(0, 5)) list.append(line(r));
+      if (openRows.length > 5) { const more = el("details", "macgyver-solved"), s1 = el("summary", ""); s1.append(dot(worst(openRows.slice(5).map((r) => r.robot))), el("span", "", ` ${openRows.length - 5} more`)); more.append(s1); for (const r of openRows.slice(5)) more.append(line(r)); list.append(more); }
+      const solved = rows.filter((x) => x.robot === "green");
+      if (solved.length) { const fold = el("details", "macgyver-solved"), s2 = el("summary", ""); s2.append(dot("green"), el("span", "", ` Solved (${solved.length})`)); fold.append(s2); for (const r of solved) fold.append(line(r)); list.append(fold); }
+      wrap.append(sum, list);
     }
     return wrap;
   }
@@ -296,44 +319,93 @@
     if (picked === "__unfiled") { list = c.unfiled; head = "No tile yet"; }
     else if (picked.startsWith("__robot_")) { const k = picked.slice(8); list = c.tasks.filter((t) => t.robot === k); head = `${SAYS[k]} (${list.length})`; }
     else if (picked.startsWith("__wait_")) { const w = picked.slice(7); list = c.tasks.filter((t) => t.waiting.includes(w)); head = `Waiting for ${NAMES[w] || w} (${list.length})`; }
+    else if (picked.startsWith("__task_")) { list = c.tasks.filter((t) => String(t.id) === picked.slice(7)); head = list.length ? `#${list[0].id} ${list[0].title}` : "Tasks"; }
+    else if (picked.startsWith("__band_")) { const b = c.pyramid.bands.find((x) => x.key === picked.slice(7)); list = b ? b.jobs : []; head = b ? `Layer ${b.n}: ${b.short} (${list.length})` : "Tasks";
+      return { order: list.slice().sort((x, y) => mine(y) - mine(x) || urgent(x, y)).map((t) => t.id), head }; }
     else if (picked.startsWith("__person_")) { const p = c.people[picked.slice(9)]; list = p ? p.list : []; head = p ? `For ${p.name} (${list.length})` : "Tasks"; }
     else { const tile = c.tiles.find((x) => x.key === picked); list = tile ? tile.tasks : []; head = tile ? `${tile.name} (${list.length})` : "Tasks"; }
     return { order: list.slice().sort(urgent).map((t) => t.id), head };
   }
   function robotChip(t) { const c = el("span", "robot-chip"); c.style.background = tint(t.robot); c.append(dot(t.robot), el("span", "", t.need)); return c; }
 
-  // THE ONE SPOT. Five bands, the target at the top, the number worked out from the tiles.
-  function pyramidSvg(py) {
-    // The pyramid takes the left two thirds; the upper, narrower bands carry their words beside them on the right.
-    const W = 560, H = 330, top = 20, bottom = 310, n = py.bands.length, h = (bottom - top) / n, cx = 190, base = 370;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Pyramid: ${pct(py.percent)} to the target` });
+  // THE INDEX (Andre, 1 Dec): "the diagram must be just basically an index... It should actually be very easy if I looked
+  // at the diagram." The layers are the order of priority, the bottom of the pyramid (the outside of the board) first.
+  // Each layer carries its number, its robot colour and, in a red circle, how many of its jobs wait for the person who
+  // is looking. Tap a layer and its jobs come up underneath. The lowest layer with a job for you is marked: start there.
+  function indexOf(py, who) {
+    const mine = py.bands.map((b) => (who === "andre" || who === "mariel") ? b.jobs.filter((t) => t.waiting.includes(who)).length : 0);
+    return { mine, start: mine.findIndex((n) => n > 0) };
+  }
+  function hit(g, label, on, go) {
+    g.setAttribute("class", "hit" + (on ? " on" : "")); g.setAttribute("role", "button"); g.setAttribute("tabindex", "0"); g.setAttribute("aria-label", label);
+    g.append(svgEl("title", {}, label));
+    g.onclick = go; g.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+    return g;
+  }
+  function badge(x, y, n, r) {
+    const g = svgEl("g", {});
+    g.append(svgEl("circle", { cx: x, cy: y, r, fill: LIT.red, stroke: "#fff", "stroke-width": 2 }), svgEl("text", { x, y: y + r * 0.36, "text-anchor": "middle", "font-size": r * 1.05, "font-weight": 800, fill: "#fff" }, String(n)));
+    return g;
+  }
+  function bandSays(b, n, who) { return `Layer ${b.n}, ${b.short}: ${n ? n + " for you, " : ""}${b.counts.red} needing a person, ${b.jobs.length} jobs`; }
+  function bandPick(b, o) {
+    if (b.key === "target" && !b.jobs.length) return (o.who === "andre" || o.who === "mariel") ? "__wait_" + o.who : "__robot_red";
+    return "__band_" + b.key;
+  }
+  // THE PYRAMID. Five layers, the target at the top; the number at the top is worked out from the tiles.
+  function pyramidSvg(py, o) {
+    const W = 610, H = 330, top = 20, bottom = 310, n = py.bands.length, h = (bottom - top) / n, cx = 207, base = 370, ix = indexOf(py, o.who);
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `Pyramid: ${pct(py.percent)} to the target. Tap a layer to see its jobs.` });
     py.bands.forEach((b, i) => {
-      const y0 = bottom - i * h, y1 = y0 - h, w0 = base * (1 - i / n), w1 = base * (1 - (i + 1) / n);
+      const y0 = bottom - i * h, y1 = y0 - h, w0 = base * (1 - i / n), w1 = base * (1 - (i + 1) / n), key = bandPick(b, o), on = o.picked === key && key.startsWith("__band_");
       const pts = `${cx - w0 / 2},${y0} ${cx + w0 / 2},${y0} ${cx + w1 / 2},${y1} ${cx - w1 / 2},${y1}`;
-      const fill = i === n - 1 ? TARGET : tint(b.robot), p = i === n - 1 ? py.percent : b.percent;
-      svg.append(svgEl("polygon", { points: pts, fill, stroke: "#fff", "stroke-width": 3 }));
+      const last = i === n - 1, fill = last ? TARGET : tint(b.robot), p = last ? py.percent : b.percent, name = last ? b.short : `${b.n} ${b.short}`;
+      const g = hit(svgEl("g", {}), last ? `The target: ${pct(py.percent)}. ${bandSays(b, ix.mine[i], o.who)}` : bandSays(b, ix.mine[i], o.who), on, () => o.onPick(o.picked === key ? null : key));
+      g.append(svgEl("polygon", { points: pts, fill, stroke: on || ix.start === i ? INK : "#fff", "stroke-width": on || ix.start === i ? 4 : 3 }));
       const y = y0 - h / 2 + 5, inside = w1 > 240;
-      if (inside) svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, `${b.short} ${pct(p)}`));
+      if (inside) g.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: INK }, `${name} ${pct(p)}`));
       else {
-        svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(p)));
-        svg.append(svgEl("line", { x1: cx + w0 / 2 + 2, y1: y - 4, x2: cx + base / 2 + 14, y2: y - 4, stroke: "#9aa5b4", "stroke-width": 1 }));
-        svg.append(svgEl("text", { x: cx + base / 2 + 18, y, "font-size": 13, "font-weight": 700, class: "pic-label" }, b.short));
+        g.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(p)));
+        g.append(svgEl("line", { x1: cx + w0 / 2 + 2, y1: y - 4, x2: cx + base / 2 + 14, y2: y - 4, stroke: "#9aa5b4", "stroke-width": 1 }));
+        g.append(svgEl("text", { x: cx + base / 2 + 18, y, "font-size": 14, "font-weight": 700, class: "pic-label" }, name));
       }
+      if (ix.mine[i]) g.append(badge(W - 26, y - 5, ix.mine[i], 16));
+      if (ix.start === i) g.append(svgEl("text", { x: Math.max(2, cx - w0 / 2 - 20), y: y + 1, "font-size": 18, "font-weight": 800, fill: LIT.red }, "▶"));
+      svg.append(g);
     });
     return svg;
   }
-  // THE DARTBOARD. The sections are the rings, the target is the centre; everything comes to the centre.
-  function dartboardSvg(py) {
-    const S = 330, c = S / 2, rings = py.bands.slice(0, -1), outer = 155, step = (outer - 30) / rings.length;
-    const svg = svgEl("svg", { viewBox: `0 0 ${S} ${S}`, role: "img", "aria-label": `Dartboard: ${pct(py.percent)} at the centre` });
+  // THE DARTBOARD. The layers are the rings, the first one on the outside; the target is the centre.
+  function dartboardSvg(py, o) {
+    const S = 330, c = S / 2, rings = py.bands.slice(0, -1), outer = 155, step = (outer - 30) / rings.length, ix = indexOf(py, o.who);
+    const svg = svgEl("svg", { viewBox: `0 0 ${S} ${S}`, role: "group", "aria-label": `Dartboard: ${pct(py.percent)} at the centre. Tap a ring to see its jobs.` });
     rings.forEach((b, i) => {
-      const r = outer - i * step;
-      svg.append(svgEl("circle", { cx: c, cy: c, r, fill: tint(b.robot), stroke: "#fff", "stroke-width": 3 }));
-      svg.append(svgEl("text", { x: c, y: c - r + step / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: INK }, `${b.short} ${pct(b.percent)}`));
+      const r = outer - i * step, key = bandPick(b, o), on = o.picked === key;
+      const g = hit(svgEl("g", {}), bandSays(b, ix.mine[i], o.who), on, () => o.onPick(on ? null : key));
+      g.append(svgEl("circle", { cx: c, cy: c, r, fill: tint(b.robot), stroke: on || ix.start === i ? INK : "#fff", "stroke-width": on || ix.start === i ? 4 : 3 }));
+      g.append(svgEl("text", { x: c, y: c - r + step / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: INK }, `${b.n} ${b.short} ${pct(b.percent)}`));
+      if (ix.mine[i]) g.append(badge(c, c + r - step / 2, ix.mine[i], 11));
+      svg.append(g);
     });
-    svg.append(svgEl("circle", { cx: c, cy: c, r: 30, fill: TARGET, stroke: "#fff", "stroke-width": 3 }));
-    svg.append(svgEl("text", { x: c, y: c + 5, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(py.percent)));
+    const li = py.bands.length - 1, tb = py.bands[li], tk = bandPick(tb, o), ton = o.picked === tk && tk.startsWith("__band_") || ix.start === li;
+    const g = hit(svgEl("g", {}), `The target: ${pct(py.percent)}. ${bandSays(tb, ix.mine[li], o.who)}`, ton, () => o.onPick(o.picked === tk ? null : tk));
+    g.append(svgEl("circle", { cx: c, cy: c, r: 30, fill: TARGET, stroke: ton ? INK : "#fff", "stroke-width": ton ? 4 : 3 }));
+    g.append(svgEl("text", { x: c, y: c + (ix.mine[li] ? -3 : 5), "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(py.percent)));
+    if (ix.mine[li]) g.append(badge(c, c + 16, ix.mine[li], 10));
+    svg.append(g);
     return svg;
+  }
+  // The one line under the diagrams: where to start, as a button.
+  function indexLine(py, o) {
+    const ix = indexOf(py, o.who), line = el("div", "index-line");
+    if (ix.start >= 0) {
+      const b = py.bands[ix.start], go = el("button", "index-go"); go.type = "button"; go.style.borderColor = LIT.red; go.style.background = tint("red");
+      go.append(el("span", "index-arrow", "▶"), el("span", "", `Start at layer ${b.n}: ${b.short}`), el("span", "index-n", String(ix.mine[ix.start])), el("span", "", "for you"));
+      go.onclick = () => o.onPick("__band_" + b.key);
+      line.append(go);
+    } else if (o.who === "andre" || o.who === "mariel") { const ok = el("span", "index-ok"); ok.append(dot("green"), el("span", "", " Nothing waits for you in any layer")); line.append(ok); }
+    line.append(el("span", "meta", "Bottom layer first. A red number is your jobs in that layer. Tap a layer."));
+    return line;
   }
 
   // THE LEGEND (Mariel, room task 93; Andre's robot, 1 Dec): three lights, two words each. The rest is folded away.
@@ -347,7 +419,8 @@
       "Dates: a date is agreed by Andre and Mariel together, once the work is decided; nobody guesses one. An agreed date is green while there is time, amber in the last third of the time (or the last 7 days), red once it has passed. A date Claude suggests shows as 'proposed' and colours nothing.",
       "Names: next to each colour are the names the job is waiting for. Press Done and your name leaves. When no name is left, the job is done.",
       "100% is when every task on the board is signed off by both Andre and Mariel. Nothing is typed: a task is its ticked hours over its total, a tile is the average of its tasks, the target is the average of the tiles that have tasks.",
-      "Levels, pyramid from the bottom and dartboard from the outside in: Foundations (system health, back office), Join and know (member groups, live activity), Watch and respond (control map, situation room, smart tracking, trips, local crime), Voice, money, reach (business, marketing and sales, eblockshop), then the target.",
+      "The diagrams are the index. The layers are the order of priority: start at the bottom of the pyramid, which is the outside ring of the board, and work up to the target. A red number on a layer is how many of its jobs wait for you. Tap a layer and its jobs come up underneath, yours first.",
+      "Layers, pyramid from the bottom and dartboard from the outside in: Foundations (system health, back office), Join and know (member groups, live activity), Watch and respond (control map, situation room, smart tracking, trips, local crime), Voice, money, reach (business, marketing and sales, eblockshop), then the target.",
     ]) more.append(el("p", "", line));
     box.append(row, more);
     return box;
@@ -412,7 +485,12 @@
     const head = el("div", "dash-head");
     head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick, c.tasks.filter((t) => t.robot === "red" && t.waiting.includes(o.who)).length));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
-    root.append(head, namesBar(c, o.picked, o.onPick), macgyverBox(data, c, o));
+    // THE DIAGRAMS AT THE TOP (Andre, 1 Dec): the pyramid and the dartboard are the index of where the work is.
+    const pics = el("div", "dash-pics");
+    const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid, o));
+    const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid, o));
+    pics.append(left, right);
+    root.append(head, macgyverBox(data, c, o), pics, indexLine(c.pyramid, o), namesBar(c, o.picked, o.onPick));
     // THE SURFACE (Andre, 1 Dec): "they should actually come to the front so you don't have to search". The page puts the
     // picked jobs in here, right under the buttons.
     const surface = el("div", "surface"); surface.id = "surface";
@@ -434,10 +512,7 @@
       } else start.append(el("div", "start-label", `${me.name}: nothing waits for you`), dot("green"));
       root.append(start);
     }
-    const pics = el("div", "dash-pics");
-    const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid));
-    const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid));
-    pics.append(left, right); root.append(pics, legend(c));
+    root.append(legend(c));
     root.append(el("h2", "", "Tiles: tap one"));
     const grid = el("div", "tiles");
     for (const t of c.tiles) grid.append(tileCard(t, o.onPick, o.picked === t.key));
