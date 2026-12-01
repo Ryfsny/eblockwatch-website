@@ -45,3 +45,21 @@ button.small, select.small { padding:4px 8px; font-size:13px; }
 .legend { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin-top:10px; font-size:13px; display:grid; gap:6px; }
 .legend-row { display:flex; gap:6px 14px; flex-wrap:wrap; align-items:center; } .legend-item { display:inline-flex; gap:6px; align-items:center; }
 .legend-sw { width:14px; height:14px; border-radius:3px; border:1px solid #0003; display:inline-block; }
+/* THE ROBOT (Andre, 1 Dec): green on plan, amber to do, red emergency. Pictures before words. */
+.robot { width:18px; height:auto; flex:none; } .robot.big { width:44px; }
+.dot { width:13px; height:13px; border-radius:50%; display:inline-block; flex:none; border:1px solid #0003; }
+.counts { display:inline-flex; gap:10px; align-items:center; font-weight:800; font-size:14px; } .count { display:inline-flex; gap:4px; align-items:center; } .count.zero { opacity:.35; }
+.robot-chip { display:inline-flex; gap:6px; align-items:center; font-weight:700; font-size:13px; border-radius:999px; padding:2px 10px; color:#111; margin-bottom:6px; }
+.dash-head { align-items:center; } .dash-title { font-size:44px; line-height:1; } .dash-sub { font-size:18px; font-weight:700; color:var(--soft); }
+.tile { position:relative; padding-right:34px; } .tile .robot { position:absolute; right:8px; top:8px; } .tile .counts { font-size:12px; gap:8px; } .tile .dot { width:10px; height:10px; }
+.person-top { display:flex; gap:8px; align-items:center; } .person .robot { width:16px; }
+.legend-row { font-size:15px; gap:6px 22px; } .how summary, .proposed-fold summary { cursor:pointer; color:var(--soft); font-weight:700; } .how p { margin:6px 0 0; font-size:13px; }
+.proposed-fold { margin-top:14px; } .proposed-fold summary { font-size:15px; text-transform:uppercase; letter-spacing:.04em; margin-bottom:8px; }
+@media (max-width: 820px) { .dash-title { font-size:36px; } }
+.robot-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px; } .robot-row .robot-chip { margin-bottom:0; }
+.date-chip { display:inline-flex; gap:5px; align-items:center; font-weight:700; font-size:12px; border-radius:999px; padding:2px 8px; color:#111; }
+.tile .date-chip { margin-left:6px; background:#fff8 !important; }
+.who-row { display:inline-flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.who { display:inline-block; font-weight:700; font-size:13px; border:2px solid var(--ink); border-radius:999px; padding:1px 10px; background:var(--card); color:var(--ink); }
+button.who.me { background:var(--accent); border-color:var(--accent); color:var(--card); cursor:pointer; padding:4px 12px; } .who.done { border-color:#2e9e5b; color:#2e9e5b; }
+.date-set { display:inline-flex; gap:4px; align-items:center; font-size:13px; } .date-set input { width:auto; padding:3px 6px; font-size:13px; }

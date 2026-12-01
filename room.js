@@ -21,6 +21,8 @@ const api = {
   think: (task, w, text) => ok(sb.rpc("ai_board_person_think", { p_task: task, p_w: w, p_text: text })),
   step: (task, text, hours, owner, due, kind, level) => ok(sb.rpc("ai_board_person_step", { p_task: task, p_text: text, p_hours: hours, p_owner: owner, p_due: due, p_kind: kind, p_level: level })),
   agreeStep: (step) => ok(sb.rpc("ai_board_person_agree_step", { p_step: step })),
+  due: (task, eta) => ok(sb.rpc("ai_board_person_due", { p_task: task, p_eta: eta })),
+  eta: (tile, eta) => ok(sb.rpc("ai_board_person_eta", { p_tile: tile, p_eta: eta })),
   tick: (step, state) => ok(sb.rpc("ai_board_person_tick", { p_step: step, p_state: state })),
   agree: (task, stage) => ok(sb.rpc("ai_board_person_agree", { p_task: task, p_stage: stage })),
 };
@@ -31,6 +33,9 @@ const hooks = {
   onThink: (t, w, text) => run(() => api.think(t.id, w, text), "Saved."),
   onStep: (t, text, hours, owner, due, kind, level) => run(() => api.step(t.id, text, hours, owner, due, kind, level), "Added."),
   onAgreeStep: (x) => run(() => api.agreeStep(x.id), "Your tick is recorded."),
+  onApprove: (t) => run(() => api.post({ kind: "approval", title: "Approved to build and test", replyTo: t.id }), "Recorded."),
+  onDue: (t, eta) => run(() => api.due(t.id, eta), "Date set."),
+  onTileEta: (tile, eta) => run(() => api.eta(tile.key, eta), "Date set."),
   onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),
   onAgree: (t, stage) => run(() => api.agree(t.id, stage), stage === "start" ? "Your yes is recorded." : "Your sign-off is recorded."),
   onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true); },
@@ -72,6 +77,7 @@ function taskCard(t) {
     card.append(row);
   }
   if (last && window.Dashboard) card.append(Dashboard.taskControls(t, last, { ...hooks, who }));
+  if (last && window.Dashboard) Dashboard.robotOn(card, t, last, { ...hooks, who });
   return card;
 }
 const when = (at) => new Date(at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" });

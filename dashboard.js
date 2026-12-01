@@ -38,11 +38,30 @@
   }
   // Mariel, 30 Nov (room task 93): say what the colours and levels mean in a legend; labels in black only.
   const GREEN = "#8fd6a8", AMBER = "#f4d06f", RED = "#f3a599", GREY = "#d3dae3", TARGET = "#a9c9f2", INK = "#111";
-  const colour = (p) => p == null ? GREY : p >= 70 ? GREEN : p >= 35 ? AMBER : RED;
+  // THE ROBOT (Andre, 1 Dec 2026): "My whole project is either green, amber, that means something to be done, or red,
+  // it's an emergency." Green = going to plan. Amber = something to be done. Red = an emergency. Pictures before words.
+  const LIT = { green: "#2e9e5b", amber: "#e8a700", red: "#d9432f", none: "#aab3bf" };
+  const TINT = { green: GREEN, amber: AMBER, red: RED, none: GREY };
+  const SAYS = { green: "On plan", amber: "To do", red: "Emergency" };
+  const AIS = ["claude", "chatgpt", "grok"];
+  // THE DATE'S OWN COLOUR (Andre, 1 Dec): the time to the ETA is divided into green, amber and red. Red: the date has
+  // passed. Amber: the last third of the time (the last 7 days when no start is known). Green: time in hand.
+  function zone(eta, start, today) {
+    if (!eta) return null;
+    if (eta < today) return "red";
+    const e = Date.parse(eta), n = Date.parse(today), s0 = start ? Date.parse(String(start).slice(0, 10)) : NaN;
+    if (s0 === s0 && e > s0) return (e - n) <= (e - s0) / 3 ? "amber" : "green";
+    return (e - n) / 864e5 <= 7 ? "amber" : "green";
+  }
+  const shortDate = (d) => new Date(d + "T12:00:00").toLocaleDateString([], { day: "numeric", month: "short" });
+  const RANK = { red: 3, amber: 2, green: 1, none: 0 };
+  const worst = (xs) => xs.reduce((a, b) => RANK[b || "none"] > RANK[a] ? b : a, "none");
+  const tint = (robot) => TINT[robot || "none"];
   const avg = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
 
   function compute(data) {
     const filing = data.filing || {}, progress = data.progress || {}, thinking = data.thinking || {}, allSteps = data.steps || {}, agree = data.agree || {};
+    const today = new Date().toISOString().slice(0, 10);
     // Every task comes in data.tasks (so an old task never falls off the page); older servers send them in messages.
     const tasks = (data.tasks || (data.messages || []).filter((m) => m.kind === "task")).map((t) => {
       const f = filing[t.id] || {}, p = progress[t.id], ws = thinking[t.id] || {}, steps = allSteps[t.id] || [], ag = agree[t.id] || {};
@@ -64,29 +83,75 @@
       let bullseye = bKept.length ? Math.round(bKept.filter((x) => x.state === "done").reduce((a, x) => a + Number(x.hours), 0) * 100 / bTotal) : null;
       if (bullseyeDone) bullseye = 100; else if (bullseye != null && bullseye >= 100) bullseye = 99;
       const open = (done ? bKept : kept).filter((x) => x.state === "open");
-      return { ...t, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
+      // The task's robot, and in two or three words what it needs.
+      const overdue = steps.some((x) => x.state === "open" && x.due && x.due < today);
+      const bugOpen = steps.some((x) => x.kind === "bug" && x.state === "open");
+      const missing = ["andre", "mariel"].filter((w) => !opened.has(w)).map((w) => NAMES[w]).join(" and ");
+      const st = t.status || "";
+      let robot = "green", need = "on plan";
+      if (stopped) { robot = "red"; need = st; }
+      else if (overdue) { robot = "red"; need = "overdue"; }
+      else if (bugOpen) { robot = "red"; need = "bug open"; }
+      else if (bullseyeDone || (done && !bKept.length)) { robot = "green"; need = "done"; }
+      else if (!counted) { robot = "amber"; need = "needs a yes: " + missing; }
+      else if (/^waiting/.test(st)) { robot = "amber"; need = "needs approval"; }
+      else if (st === "reported by Claude") { robot = "amber"; need = "test and approve"; }
+      else if (pending.length) { robot = "amber"; need = "extra waiting for both"; }
+      else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
+      else if ((kept.length || done) && open.length === 0) { robot = "amber"; need = done ? "sign off Bullseye" : "sign off"; }
+      const finished = !stopped && (bullseyeDone || (done && !bKept.length));
+      // The date: every job has an ETA, and the date has its own colour.
+      const eta = (data.due || {})[t.id] || null, dateRobot = finished ? "green" : zone(eta, t.created_at, today);
+      if (!finished && !stopped) {
+        if (dateRobot === "red" && robot !== "red") { robot = "red"; need = "late"; }
+        else if (dateRobot === "amber" && robot === "green") { robot = "amber"; need = "due soon"; }
+        else if (!eta && robot === "green") { robot = "amber"; need = "set a date"; }
+      }
+      // WHO IT WAITS FOR (Andre, 1 Dec): one, two or three names next to the colour. Click Done and your name leaves.
+      const people2 = (xs) => [...new Set(xs.flatMap((w) => w === "both" ? ["andre", "mariel"] : [w]))];
+      let waiting = [];
+      if (stopped || finished) waiting = [];
+      else if (!counted) waiting = ["andre", "mariel"].filter((w) => !opened.has(w));
+      else if (st === "waiting for Andre") waiting = ["andre"];
+      else if (st === "waiting for approval") waiting = ["mariel"];
+      else if (open.length) waiting = people2(open.map((x) => x.owner));
+      else if (pending.length) waiting = ["andre", "mariel"].filter((w) => pending.some((x) => !x.agreedBy.has(w)));
+      else if (!kept.length && !done && AIS.includes(f.owner || t.assigned_to) && !/reported|live/.test(st)) waiting = [f.owner || t.assigned_to];
+      else if (!done) waiting = ["andre", "mariel"].filter((w) => !signed.has(w));
+      else waiting = ["andre", "mariel"].filter((w) => !hit.has(w));
+      return { ...t, robot, need, eta, dateRobot, waiting, finished, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
         steps, kept, bKept, pending, total, bTotal, openSteps: open.length, nextStep: open[0] || null, opened, signed, hit, counted, done, bullseye, bullseyeDone,
         percent, setByHand: !!p && !kept.length, note: p ? p.note : "" };
     });
     const proposed = tasks.filter((t) => !t.stopped && !t.counted);
     const live = tasks.filter((t) => !t.stopped && t.counted);
+    const count = (xs) => ({ red: xs.filter((t) => t.robot === "red").length, amber: xs.filter((t) => t.robot === "amber").length, green: xs.filter((t) => t.robot === "green").length });
     const tiles = (data.tiles || []).map((tile) => {
-      const mine = live.filter((t) => t.tile === tile.key);
-      return { ...tile, tasks: mine, open: mine.filter((t) => t.percent < 100).length, done: mine.filter((t) => t.percent === 100).length,
-        percent: avg(mine.map((t) => t.percent)), bullseye: avg(mine.filter((t) => t.bullseye != null).map((t) => t.bullseye)) };
+      const all = tasks.filter((t) => t.tile === tile.key), mine = all.filter((t) => !t.stopped && t.counted);
+      const percent = avg(mine.map((t) => t.percent));
+      // The tile's robot: the worst light among its tasks; red too when its ETA has passed and it is not finished.
+      const complete = all.length > 0 && all.every((t) => t.finished);
+      const first = all.map((t) => t.created_at).filter(Boolean).sort()[0];
+      const dateRobot = complete ? "green" : zone(tile.eta, first, today);
+      // No grey (Andre, 1 Dec): a tile with nothing agreed yet, or with no date, has something to be done, so amber.
+      let robot = complete ? "green" : worst([...all.map((t) => t.robot), dateRobot || "amber", all.length ? "green" : "amber"]);
+      return { ...tile, tasks: all, counts: count(all), robot, dateRobot, open: mine.filter((t) => t.percent < 100).length, done: mine.filter((t) => t.percent === 100).length,
+        percent, bullseye: avg(mine.filter((t) => t.bullseye != null).map((t) => t.bullseye)) };
     });
-    const unfiled = live.filter((t) => !t.tile);
+    const unfiled = tasks.filter((t) => !t.tile && !t.stopped);
     const bands = BANDS.map((b) => {
-      const mine = tiles.filter((t) => t.band === b.key && t.percent != null);
-      return { ...b, tiles: tiles.filter((t) => t.band === b.key), percent: avg(mine.map((t) => t.percent)) };
+      const mine = tiles.filter((t) => t.band === b.key && t.percent != null), all = tiles.filter((t) => t.band === b.key);
+      return { ...b, tiles: all, robot: worst(all.map((t) => t.robot)), percent: avg(mine.map((t) => t.percent)) };
     });
     const withTasks = tiles.filter((t) => t.percent != null), withB = tiles.filter((t) => t.bullseye != null);
-    const pyramid = { percent: avg(withTasks.map((t) => t.percent)), bullseye: avg(withB.map((t) => t.bullseye)), counted: withTasks.length, bands };
+    const pyramid = { percent: avg(withTasks.map((t) => t.percent)), bullseye: avg(withB.map((t) => t.bullseye)), counted: withTasks.length, bands,
+      robot: worst([...tiles.map((t) => t.robot), ...tasks.map((t) => t.robot)]), counts: count(tasks) };
     const people = {};
     for (const who of PEOPLE) {
-      const mine = live.filter((t) => owns(t, who));
-      const open = mine.filter((t) => t.percent < 100).sort((a, b) => a.id - b.id);
-      people[who] = { who, name: NAMES[who], total: mine.length, done: mine.length - open.length, open: open.length,
+      // What is in a person's box: what they own, and what waits for their own yes or sign-off. Emergencies first.
+      const mine = tasks.filter((t) => owns(t, who) || waitsFor(t, who));
+      const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => RANK[b.robot] - RANK[a.robot] || a.id - b.id);
+      people[who] = { who, name: NAMES[who], total: mine.length, done: mine.length - open.length, open: open.length, counts: count(open), robot: open.length ? worst(open.map((t) => t.robot)) : "green",
         percent: mine.length ? Math.round((mine.length - open.length) * 100 / mine.length) : null, next: open[0] || null, list: open };
     }
     return { tasks, live, proposed, tiles, unfiled, pyramid, people };
@@ -100,10 +165,67 @@
     return false;
   }
 
+  // What waits for this person's own yes: a task they have not yet agreed to, or one ready for their sign-off.
+  function waitsFor(t, who) {
+    if (who !== "andre" && who !== "mariel") return false;
+    if (t.stopped) return false;
+    if (!t.opened.has(who)) return true;
+    return t.counted && !t.done && !t.signed.has(who) && t.openSteps === 0 && t.percent >= 99;
+  }
+
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   const SVG = "http://www.w3.org/2000/svg";
   function svgEl(tag, attrs, text) { const n = document.createElementNS(SVG, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; return n; }
   const pct = (p) => p == null ? "—" : p + "%";
+
+  // The robot itself: three lights, one lit.
+  function robotIcon(robot, cls) {
+    const r = robot || "none", svg = svgEl("svg", { viewBox: "0 0 24 62", class: "robot " + (cls || ""), role: "img", "aria-label": SAYS[r] });
+    svg.append(svgEl("rect", { x: 1, y: 1, width: 22, height: 60, rx: 7, fill: "#1c232d" }));
+    [["red", 12], ["amber", 31], ["green", 50]].forEach(([k, y]) => svg.append(svgEl("circle", { cx: 12, cy: y, r: 7.5, fill: r === k ? LIT[k] : "#46505e" })));
+    return svg;
+  }
+  function dot(robot) { const d = el("span", "dot"); d.style.background = LIT[robot || "none"]; return d; }
+  // Three dots with a number each: emergencies, to do, on plan.
+  function countsRow(c) {
+    const row = el("span", "counts");
+    for (const k of ["red", "amber", "green"]) { const i = el("span", "count" + (c[k] ? "" : " zero")); i.append(dot(k), el("span", "", String(c[k]))); i.title = SAYS[k]; row.append(i); }
+    return row;
+  }
+  function dateChip(eta, robot) {
+    const c = el("span", "date-chip"); c.style.background = tint(robot || "amber");
+    c.append(dot(robot || "amber"), el("span", "", eta ? shortDate(eta) : "no date")); return c;
+  }
+  // What the signed-in person's Done does for this job: their yes, their step, their tick-in, their approval, their sign-off.
+  function myDone(t, who, opts) {
+    if (!t.waiting.includes(who) || !(who === "andre" || who === "mariel")) return null;
+    if (!t.opened.has(who)) return () => opts.onAgree(t, "start");
+    if (t.status === "waiting for Andre" || t.status === "waiting for approval") return opts.onApprove ? () => opts.onApprove(t) : null;
+    const mine = (t.done ? t.bKept : t.kept).find((x) => x.state === "open" && (x.owner === who || x.owner === "both"));
+    if (mine) return () => opts.onTick(mine, "done");
+    const extra = t.pending.find((x) => !x.agreedBy.has(who));
+    if (extra && !t.openSteps) return () => opts.onAgreeStep(extra);
+    if (!t.openSteps && !t.done) return () => opts.onAgree(t, "done");
+    if (!t.openSteps && t.done) return () => opts.onAgree(t, "bullseye");
+    return null;
+  }
+  // The names next to the colour. Your own name is a button: Done.
+  function whoRow(t, opts) {
+    const row = el("span", "who-row");
+    if (t.finished) { row.append(el("span", "who done", "Done ✓")); return row; }
+    for (const w of t.waiting) {
+      const act = w === opts.who ? myDone(t, w, opts) : null;
+      // An AI's open step can be ticked by a person: "we appoint to AI, click and done".
+      const aiStep = AIS.includes(w) && (opts.who === "andre" || opts.who === "mariel") ? (t.done ? t.bKept : t.kept).find((x) => x.state === "open" && x.owner === w) : null;
+      if (act || aiStep) {
+        const b = el("button", "who me", `${NAMES[w]} · Done ✓`); b.type = "button";
+        b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); b.disabled = true; if (act) act(); else opts.onTick(aiStep, "done"); };
+        row.append(b);
+      } else row.append(el("span", "who", NAMES[w] || w));
+    }
+    return row;
+  }
+  function robotChip(t) { const c = el("span", "robot-chip"); c.style.background = tint(t.robot); c.append(dot(t.robot), el("span", "", t.need)); return c; }
 
   // THE ONE SPOT. Five bands, the target at the top, the number worked out from the tiles.
   function pyramidSvg(py) {
@@ -113,7 +235,7 @@
     py.bands.forEach((b, i) => {
       const y0 = bottom - i * h, y1 = y0 - h, w0 = base * (1 - i / n), w1 = base * (1 - (i + 1) / n);
       const pts = `${cx - w0 / 2},${y0} ${cx + w0 / 2},${y0} ${cx + w1 / 2},${y1} ${cx - w1 / 2},${y1}`;
-      const fill = i === n - 1 ? TARGET : colour(b.percent), p = i === n - 1 ? py.percent : b.percent;
+      const fill = i === n - 1 ? TARGET : tint(b.robot), p = i === n - 1 ? py.percent : b.percent;
       svg.append(svgEl("polygon", { points: pts, fill, stroke: "#fff", "stroke-width": 3 }));
       const y = y0 - h / 2 + 5, inside = w1 > 240;
       if (inside) svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, `${b.short} ${pct(p)}`));
@@ -131,7 +253,7 @@
     const svg = svgEl("svg", { viewBox: `0 0 ${S} ${S}`, role: "img", "aria-label": `Dartboard: ${pct(py.percent)} at the centre` });
     rings.forEach((b, i) => {
       const r = outer - i * step;
-      svg.append(svgEl("circle", { cx: c, cy: c, r, fill: colour(b.percent), stroke: "#fff", "stroke-width": 3 }));
+      svg.append(svgEl("circle", { cx: c, cy: c, r, fill: tint(b.robot), stroke: "#fff", "stroke-width": 3 }));
       svg.append(svgEl("text", { x: c, y: c - r + step / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: INK }, `${b.short} ${pct(b.percent)}`));
     });
     svg.append(svgEl("circle", { cx: c, cy: c, r: 30, fill: TARGET, stroke: "#fff", "stroke-width": 3 }));
@@ -139,22 +261,31 @@
     return svg;
   }
 
-  // THE LEGEND (Mariel, room task 93): what each colour means and what each level of the pictures is.
-  function legend() {
+  // THE LEGEND (Mariel, room task 93; Andre's robot, 1 Dec): three lights, two words each. The rest is folded away.
+  function legend(c) {
     const box = el("div", "legend");
-    const chip = (c, text) => { const i = el("span", "legend-item"); const sw = el("span", "legend-sw"); sw.style.background = c; i.append(sw, el("span", "", text)); return i; };
-    const colours = el("div", "legend-row"); colours.append(el("strong", "", "Colours:"), chip(GREEN, "70% or more done"), chip(AMBER, "35 to 69%"), chip(RED, "under 35%"), chip(GREY, "no agreed tasks yet"), chip(TARGET, "the target: every task signed off by both"));
-    const levels = el("div", "legend-row"); levels.append(el("strong", "", "Levels:"),
-      el("span", "", "Pyramid from the bottom, dartboard from the outside in: Foundations (system health, back office) → Join and know (member groups, live activity) → Watch and respond (control map, situation room, smart tracking, trips, local crime) → Voice, money, reach (business, marketing and sales, eblockshop) → the target. Each level is the average of its tiles."));
-    box.append(colours, levels);
+    const row = el("div", "legend-row");
+    for (const k of ["green", "amber", "red"]) { const i = el("span", "legend-item"); i.append(dot(k), el("strong", "", SAYS[k])); row.append(i); }
+    const more = el("details", "how"); more.append(el("summary", "", "How it works"));
+    for (const line of [
+      "Green: going to plan. Amber: something to be done (a yes, an approval, a sign-off, a tile to choose, a date to set, or nothing agreed yet). Red: an emergency (stopped, late, a bug). The worst light below sets the light above.",
+      "Dates: every job and every tile has an ETA. The date is green while there is time, amber in the last third of the time (or the last 7 days), red once it has passed.",
+      "Names: next to each colour are the names the job is waiting for. Press Done and your name leaves. When no name is left, the job is done.",
+      "100% is when every task on the board is signed off by both Andre and Mariel. Nothing is typed: a task is its ticked hours over its total, a tile is the average of its tasks, the target is the average of the tiles that have tasks.",
+      "Levels, pyramid from the bottom and dartboard from the outside in: Foundations (system health, back office), Join and know (member groups, live activity), Watch and respond (control map, situation room, smart tracking, trips, local crime), Voice, money, reach (business, marketing and sales, eblockshop), then the target.",
+    ]) more.append(el("p", "", line));
+    box.append(row, more);
     return box;
   }
 
   function tileCard(tile, onPick, picked) {
     const b = el("button", "tile" + (picked ? " on" : ""));
-    b.type = "button"; b.style.background = colour(tile.percent);
-    b.append(el("div", "tile-name", tile.name), el("div", "tile-goal", tile.goal), el("div", "tile-pct", pct(tile.percent)),
-      el("div", "tile-count", (tile.tasks.length ? `${tile.open} open · ${tile.done} done` : "no tasks yet") + (tile.eta ? ` · ETA ${tile.eta}` : "") + (tile.bullseye != null ? ` · bullseye ${tile.bullseye}%` : "")));
+    b.type = "button"; b.style.background = tint(tile.robot);
+    const foot = el("div", "tile-count");
+    if (tile.tasks.length) foot.append(countsRow(tile.counts)); else foot.append(el("span", "", "nothing yet"));
+    if (tile.key !== "__unfiled") foot.append(dateChip(tile.eta, tile.dateRobot));
+    if (tile.bullseye != null) foot.append(el("span", "", ` bullseye ${tile.bullseye}%`));
+    b.append(robotIcon(tile.robot), el("div", "tile-name", tile.name), el("div", "tile-goal", tile.goal), el("div", "tile-pct", pct(tile.percent)), foot);
     b.onclick = () => onPick(tile.key);
     return b;
   }
@@ -163,17 +294,19 @@
     const tick = el("input"); tick.type = "checkbox"; tick.checked = t.nextStep ? false : t.percent >= 99;
     tick.onchange = () => { tick.disabled = true; if (t.nextStep) opts.onTick(t.nextStep, "done"); else opts.onProgress(t, tick.checked ? 100 : 0, tick.checked ? "ticked off" : "unticked"); };
     const what = t.nextStep ? `#${t.id} ${t.title} → ${t.nextStep.text} (${t.nextStep.hours} h, ${NAMES[t.nextStep.owner] || t.nextStep.owner})` : `#${t.id} ${t.title}`;
-    line.append(tick, el("span", "", what), el("span", "meta", ` ${t.percent}% · ${t.answered}/5 W`));
+    line.append(tick, dot(t.robot), el("span", "", what), el("span", "meta", ` ${t.percent}%`));
     return line;
   }
   function personBox(p, opts) {
     const box = el("div", "person");
-    box.append(el("div", "person-name", p.name), el("div", "person-pct", p.total ? `${p.percent}% of ${p.total} done` : "nothing filed"));
-    if (p.next) { box.append(el("div", "meta", "Next:"), taskLine(p.next, opts)); } else box.append(el("div", "meta", "Nothing open."));
+    box.style.borderTop = "6px solid " + LIT[p.robot || "none"];
+    const top = el("div", "person-top"); top.append(robotIcon(p.robot), el("div", "person-name", p.name)); box.append(top);
+    if (p.total) box.append(countsRow(p.counts)); else box.append(el("div", "meta", "nothing yet"));
+    if (p.next) { const r = el("div", "robot-row"); r.append(robotChip(p.next), dateChip(p.next.eta, p.next.dateRobot), whoRow(p.next, opts)); box.append(taskLine(p.next, opts), r); }
     if (p.who === opts.who || (p.who === "both" && (opts.who === "andre" || opts.who === "mariel"))) {
       const b = el("button", "main small", "What now?"); b.type = "button"; b.onclick = () => opts.onWhatNow(p); box.append(b);
     }
-    const more = el("button", "small", p.open > 1 ? `All ${p.open} open` : "List"); more.type = "button"; more.onclick = () => opts.onList(p); box.append(more);
+    if (p.open) { const more = el("button", "small", `See all ${p.open}`); more.type = "button"; more.onclick = () => opts.onList(p); box.append(more); }
     return box;
   }
   // "In a spare moment, click and it says: this is what you've got to do now to get there."
@@ -182,9 +315,10 @@
     card.append(el("div", "meta", `What now, ${p.name}?`));
     const t = p.next;
     if (!t) { card.append(el("div", "title", "Nothing open for you. Pick a tile and add something, or rest.")); return card; }
-    card.append(el("div", "title", `#${t.id} ${t.title}`));
+    const rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot), whoRow(t, opts));
+    card.append(rr, el("div", "title", `#${t.id} ${t.title}`));
     if (t.body) card.append(el("div", "body", t.body));
-    card.append(el("div", "meta", `${t.tile ? "Tile: " + (opts.tileName(t.tile)) : "Not filed under a tile yet"} · ${t.status} · ${t.percent}%`));
+    card.append(el("div", "meta", `${t.tile ? opts.tileName(t.tile) : "no tile yet"} · ${t.percent}%`));
     card.append(agreeBlock(t, opts), thinkTank(t, opts, true), stepsBlock(t, opts, true));
     card.append(taskLine(t, opts));
     const close = el("button", "small", "Close"); close.type = "button"; close.onclick = () => { openWhatNow = null; card.remove(); }; card.append(close);
@@ -199,35 +333,38 @@
     const o = { ...opts, tileName };
     root.replaceChildren();
     const head = el("div", "dash-head");
-    head.append(el("div", "dash-title", `${pct(c.pyramid.percent)} to the target`),
-      el("div", "dash-bull", c.pyramid.bullseye == null ? "Bullseye: no next-level steps yet" : `Bullseye ${pct(c.pyramid.bullseye)}`),
-      el("div", "meta", c.pyramid.counted
-        ? `100% is when every task on the board is signed off by both Andre and Mariel. Worked out, never typed: a task is its ticked hours over its total (100 only with both sign-offs); a tile is the average of its tasks; the target is the average of the ${c.pyramid.counted} tiles that have tasks.`
-        : "No task is filed under a tile yet. File tasks below and the picture fills in."));
+    head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), countsRow(c.pyramid.counts));
+    if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
     root.append(head);
     const pics = el("div", "dash-pics");
-    const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid), el("figcaption", "meta", "The one spot: everything ends up here."));
-    const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid), el("figcaption", "meta", "The dartboard: the sections are the rings, the target is the centre."));
-    pics.append(left, right); root.append(pics, legend());
-    root.append(el("h2", "", `The fingers: ${c.tiles.length} tiles, each a named small goal with its own percentage. Tap one to see its tasks below.`));
+    const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid));
+    const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid));
+    pics.append(left, right); root.append(pics, legend(c));
+    root.append(el("h2", "", "Tiles: tap one"));
     const grid = el("div", "tiles");
     for (const t of c.tiles) grid.append(tileCard(t, o.onPick, o.picked === t.key));
     if (c.unfiled.length) {
-      const u = { key: "__unfiled", name: "Not filed yet", goal: "Give each task a tile below", percent: null, tasks: c.unfiled,
+      const u = { key: "__unfiled", name: "No tile yet", goal: "Choose a tile for each", percent: null, tasks: c.unfiled, counts: { red: 0, amber: c.unfiled.length, green: 0 }, robot: "amber",
         open: c.unfiled.filter((t) => t.percent < 100).length, done: c.unfiled.filter((t) => t.percent === 100).length };
       grid.append(tileCard(u, o.onPick, o.picked === "__unfiled"));
     }
     root.append(grid);
-    if (o.picked) { const b = el("button", "small", "Show all tasks again"); b.type = "button"; b.onclick = () => o.onPick(null); root.append(b); }
-    root.append(el("h2", "", "The people and the AIs: what each must do next."));
+    if (o.picked) {
+      const bar = el("div", "row"); const b = el("button", "small", "Show all tasks again"); b.type = "button"; b.onclick = () => o.onPick(null); bar.append(b);
+      const tile = c.tiles.find((t) => t.key === o.picked);
+      if (tile && o.onTileEta) { const lab = el("label", "date-set"); const d = el("input"); d.type = "date"; d.value = tile.eta || ""; d.onchange = () => { if (d.value) o.onTileEta(tile, d.value); }; lab.append(el("span", "", `${tile.name} ETA `), d); bar.append(lab); }
+      root.append(bar);
+    }
+    root.append(el("h2", "", "Who does what next"));
     const row = el("div", "people");
     for (const who of PEOPLE) row.append(personBox(c.people[who], o));
     root.append(row);
     if (c.proposed.length) {
-      root.append(el("h2", "", `Proposed, waiting for both to agree (${c.proposed.length}). Not in any percentage until then: no rabbit holes.`));
+      const fold = el("details", "proposed-fold"); fold.open = c.proposed.length <= 6;
+      const sum = el("summary", ""); sum.append(dot("amber"), el("span", "", ` Waiting for a yes (${c.proposed.length})`)); fold.append(sum);
       const list = el("div", "proposed");
-      for (const t of c.proposed) { const card = el("div", "card"); card.append(el("div", "meta", `#${t.id} · from ${NAMES[t.author]} · for ${NAMES[t.assigned_to]}`), el("div", "title", t.title), agreeBlock(t, o)); list.append(card); }
-      root.append(list);
+      for (const t of c.proposed) { const card = el("div", "card"); card.style.borderLeft = "6px solid " + LIT[t.robot]; const rr = el("div", "robot-row"); rr.append(dateChip(t.eta, t.dateRobot), whoRow(t, o)); card.append(rr, el("div", "title", `#${t.id} ${t.title}`)); list.append(card); }
+      fold.append(list); root.append(fold);
     }
     const slot = el("div", "whatnow-slot"); root.append(slot);
     if (openWhatNow && c.people[openWhatNow]) slot.replaceChildren(whatNowCard(c.people[openWhatNow], o));
@@ -320,6 +457,7 @@
     const file = () => opts.onFile(t, tile.value || null, owner.value);
     tile.onchange = file; owner.onchange = file;
     row.append(tile, owner);
+    if (opts.onDue) { const lab = el("label", "date-set"); const d = el("input"); d.type = "date"; d.value = me.eta || ""; d.onchange = () => { if (d.value) opts.onDue(t, d.value); }; lab.append(el("span", "", "ETA "), d); row.append(lab); }
     if (me.kept && me.kept.length) row.append(el("span", "meta", `${me.percent}% from its steps`));
     else {
       const steps = el("div", "steps");
@@ -336,5 +474,11 @@
     return wrap;
   }
 
-  window.Dashboard = { compute, render, showWhatNow, taskControls, NAMES, PEOPLE, WS, statusPercent };
+  // Puts the robot on a task card below: a coloured edge and a chip that says in a few words what it needs.
+  function robotOn(card, t, data, opts) {
+    const me = compute(data).tasks.find((x) => x.id === t.id); if (!me) return;
+    const rr = el("div", "robot-row"); rr.append(robotChip(me), dateChip(me.eta, me.dateRobot), whoRow(me, opts || {}));
+    card.style.borderLeft = "6px solid " + LIT[me.robot]; card.prepend(rr);
+  }
+  window.Dashboard = { compute, render, showWhatNow, taskControls, robotOn, NAMES, PEOPLE, WS, statusPercent };
 })();
