@@ -229,9 +229,24 @@
     const bar = el("div", "lights");
     for (const k of ["red", "amber", "green"]) {
       const b = el("button", "light" + (picked === "__robot_" + k ? " on" : "")); b.type = "button"; b.style.background = tint(k); b.style.borderColor = LIT[k];
-      const d = dot(k); d.classList.add("big"); b.append(d, el("span", "light-n", String(counts[k])), el("span", "light-t", SAYS[k]));
+      const d = dot(k); d.classList.add("big"); b.append(d, el("span", "light-n", String(counts[k])), el("span", "light-t", k === "red" ? "All: needs a person" : SAYS[k]));
       if (k === "red" && yours) b.append(el("span", "light-you", `${yours} need you`));
       b.onclick = () => onPick(picked === "__robot_" + k ? null : "__robot_" + k);
+      bar.append(b);
+    }
+    return bar;
+  }
+  // TRIAGE WITH A NAME ON IT (Andre, 1 Dec): "the red button should be all, or a name on it whose red button it belongs
+  // to. So it gives accountability." One button per name the work waits for: red for Andre and Mariel, amber for an AI.
+  function namesBar(c, picked, onPick) {
+    const bar = el("div", "lights names");
+    for (const w of PEOPLE) {
+      if (w === "both") continue;
+      const n = c.tasks.filter((t) => t.waiting.includes(w)).length; if (!n) continue;
+      const k = AIS.includes(w) ? "amber" : "red";
+      const b = el("button", "light name" + (picked === "__wait_" + w ? " on" : "")); b.type = "button"; b.style.background = tint(k); b.style.borderColor = LIT[k];
+      b.append(dot(k), el("span", "light-t", NAMES[w]), el("span", "light-n", String(n)));
+      b.onclick = () => onPick(picked === "__wait_" + w ? null : "__wait_" + w);
       bar.append(b);
     }
     return bar;
@@ -244,6 +259,7 @@
     let list, head;
     if (picked === "__unfiled") { list = c.unfiled; head = "No tile yet"; }
     else if (picked.startsWith("__robot_")) { const k = picked.slice(8); list = c.tasks.filter((t) => t.robot === k); head = `${SAYS[k]} (${list.length})`; }
+    else if (picked.startsWith("__wait_")) { const w = picked.slice(7); list = c.tasks.filter((t) => t.waiting.includes(w)); head = `Waiting for ${NAMES[w] || w} (${list.length})`; }
     else if (picked.startsWith("__person_")) { const p = c.people[picked.slice(9)]; list = p ? p.list : []; head = p ? `For ${p.name} (${list.length})` : "Tasks"; }
     else { const tile = c.tiles.find((x) => x.key === picked); list = tile ? tile.tasks : []; head = tile ? `${tile.name} (${list.length})` : "Tasks"; }
     return { order: list.slice().sort(urgent).map((t) => t.id), head };
@@ -358,7 +374,7 @@
     const head = el("div", "dash-head");
     head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick, c.tasks.filter((t) => t.robot === "red" && t.waiting.includes(o.who)).length));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
-    root.append(head);
+    root.append(head, namesBar(c, o.picked, o.onPick));
     // START HERE: the signed-in person's most urgent job, with their Done button. Done brings up the next one.
     const me = c.people[o.who];
     if (me) {

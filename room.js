@@ -10,8 +10,13 @@ const WORK = { design:"design", marketing:"marketing post", template_message:"te
 const MARIEL_MAY = ["design","marketing","template_message","test_build"];
 const KINDS = { task:"task", advice:"advice", claim:"took a task", report:"report", live_report:"live report", approval:"approval", live_approval:"approval to go live", stop:"stop" };
 let who = null, seen = "", armed = null, factor = null, timer = null, idle = null, picked = null, last = null;
-// Nothing is kept in the browser: closing or reloading the page signs you out.
-const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
+// HOW LONG A SIGN-IN LASTS. 0 (as built 28 Nov): nothing is kept in the browser, closing or reloading the page signs you
+// out, and so do 30 minutes without a touch. 24 (Andre's wish of 1 Dec, "logging in once every 24 hours"): the sign-in is
+// kept in this browser for 24 hours, reloads and idle time included, then it asks again. The 6-digit code is still asked
+// at every sign-in. This stays 0 until Andre has confirmed the change in his own words.
+const STAY_SIGNED_IN_HOURS = 0;
+const STAY_MS = STAY_SIGNED_IN_HOURS * 60 * 60 * 1000, SINCE = "eblockwatch-room-since";
+const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSession: STAY_MS > 0, autoRefreshToken: true, detectSessionInUrl: false } });
 async function ok(promise) { const { data, error } = await promise; if (error) throw new Error(error.message); return data; }
 const api = {
   read: () => ok(sb.rpc("ai_board_person_read", { p_since: null, p_limit: 200 })),
@@ -130,6 +135,7 @@ async function load(force) {
 function show(id) { for (const f of ["signin","newpass","enrol","second","room"]) $(f).hidden = f !== id; }
 async function out(why) {
   clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = ""; picked = null; last = null;
+  try { localStorage.removeItem(SINCE); } catch (_) { /* no storage */ }
   for (const id of ["approvals","marielLog","messages","tasks","dash"]) $(id).replaceChildren();
   for (const id of ["password","pw1","pw2","code1","code2","title","body"]) $(id).value = "";
   $("qr").removeAttribute("src"); $("secret").textContent = ""; show("signin");
@@ -137,7 +143,12 @@ async function out(why) {
   if (why) note(why);
 }
 // Signed out after 30 minutes without a touch.
-function touched() { if (!who) return; clearTimeout(idle); idle = setTimeout(() => out("Signed out after 30 minutes."), 30 * 60 * 1000); }
+function touched() {
+  if (!who) return; clearTimeout(idle);
+  if (STAY_MS > 0) { let since = 0; try { since = Number(localStorage.getItem(SINCE) || 0); } catch (_) { /* no storage */ }
+    idle = setTimeout(() => out(`Signed out after ${STAY_SIGNED_IN_HOURS} hours.`), Math.min(Math.max(since + STAY_MS - Date.now(), 0), 2147483647)); return; }
+  idle = setTimeout(() => out("Signed out after 30 minutes."), 30 * 60 * 1000);
+}
 document.addEventListener("pointerdown", touched); document.addEventListener("keydown", touched);
 async function openRoom() {
   const data = await api.read();           // refused unless this login is on the room's list and passed the code
@@ -166,6 +177,7 @@ form("newpass", async () => {
 async function withCode(input) {
   await ok(sb.auth.mfa.challengeAndVerify({ factorId: factor, code: $(input).value.trim() }));
   $(input).value = ""; $("qr").removeAttribute("src"); $("secret").textContent = "";
+  if (STAY_MS > 0) { try { localStorage.setItem(SINCE, String(Date.now())); } catch (_) { /* no storage */ } }
   try { await openRoom(); } catch (e) { await out("Your login is not on the room's list yet. Ask Andre."); }
 }
 form("enrol", () => withCode("code1"));
@@ -177,3 +189,14 @@ $("compose").onsubmit = (e) => {
   const task = $("kind").value === "task";
   run(async () => { await api.post({ kind:$("kind").value, title:$("title").value, body:$("body").value, assignedTo: task ? $("to").value : null, category: task ? ($("work").value || null) : null }); $("title").value = ""; $("body").value = ""; }, "Posted.");
 };
+// With a kept sign-in: on opening the page, go straight into the room if this browser signed in (with the code) inside the
+// allowed time. Anything else, a missing or old sign-in, or the room refusing it, leaves you on the sign-in page.
+if (STAY_MS > 0) (async () => {
+  try {
+    const since = Number(localStorage.getItem(SINCE) || 0);
+    const { data } = await sb.auth.getSession();
+    if (!data || !data.session) return;
+    if (!since || Date.now() - since > STAY_MS) { await out(`Signed out after ${STAY_SIGNED_IN_HOURS} hours.`); return; }
+    await openRoom();
+  } catch (_) { show("signin"); }
+})();
