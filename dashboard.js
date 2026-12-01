@@ -285,7 +285,7 @@
     const how = el("details", "how macgyver-how"); how.append(el("summary", "", "How the box works"));
     const steps = el("ol", "");
     for (const t of ["Drop a problem or a question in the box.", "Claude answers under it. Tap the entry to read.", "Reply there to talk it through.",
-      "The OK: Mariel for architecture, Andre for the rest.", "It becomes a job. The other one says yes.", "No job needed? Press \"Answered: close it\"."]) steps.append(el("li", "", t));
+      "The OK: Mariel for architecture, Andre for the rest.", "It becomes a job. The other one presses \"I agree\".", "No job needed? Press \"Answered: close it\"."]) steps.append(el("li", "", t));
     const key = el("div", "macgyver-sum");
     for (const [k, word] of [["amber", "Claude to answer"], ["red", "your OK needed"], ["green", "solved"]]) { const i = el("span", "legend-item"); i.append(dot(k), el("span", "", " " + word)); key.append(i); }
     how.append(steps, key, el("p", "meta", "Claude answers when Andre speaks to it, and each morning."));
@@ -333,10 +333,18 @@
           if (/^Closed:/i.test(x.title || "")) inside.append(said(x.author, "closed it: answered, no job needed.", "closed"));
           else inside.append(said(x.author, String(x.body || x.title), x.author === "claude" ? "claude" + (r.answer && x.id === r.answer.id ? " answer" : "") : ""));
         }
-        if (r.job) { const go = el("button", "main small", `Open job #${r.job.id}`); go.type = "button"; go.onclick = () => opts.onPick("__task_" + r.job.id); inside.append(go); }
+        if (r.job) {
+          // AGREE, CLICK, DONE (Andre, 1 Dec): "we say agree with it, and then we click it, and then it's done." The second
+          // yes is given right here in the box: one OK made the job, the other person's "I agree" opens it.
+          const acts = el("div", "row macgyver-acts"), yes = ["andre", "mariel"].filter((w) => r.job.opened.has(w));
+          if (!r.job.counted) acts.append(el("span", "meta", yes.length ? `Agreed so far: ${yes.map((w) => NAMES[w]).join(" and ")}.` : "Nobody has agreed yet."));
+          if (person(opts.who) && !r.job.opened.has(opts.who) && !r.job.stopped && opts.onAgree) { const ag = el("button", "main", "✔ I agree"); ag.type = "button"; ag.onclick = () => { ag.disabled = true; opts.onAgree(r.job, "start"); }; acts.append(ag); }
+          const go = el("button", "small", `Open job #${r.job.id}`); go.type = "button"; go.onclick = () => opts.onPick("__task_" + r.job.id); acts.append(go);
+          inside.append(acts);
+        }
         else if (!r.closed) {
           const form = el("form", "macgyver-form reply"), input = el("input"), send = el("button", "small", "Reply");
-          input.maxLength = 1500; input.required = true; input.placeholder = "Reply, or ask more. Claude answers here."; send.type = "submit";
+          input.maxLength = 1500; input.required = true; input.placeholder = "Your opinion, or ask more. Claude answers here."; send.type = "submit";
           form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBoxReply) return; send.disabled = true; opts.onBoxReply(r.m, v); };
           form.append(input, send);
           const acts = el("div", "row macgyver-acts");
