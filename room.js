@@ -9,13 +9,33 @@ const NAMES = { andre:"Andre", mariel:"Mariel", grok:"Grok", chatgpt:"ChatGPT", 
 const WORK = { design:"design", marketing:"marketing post", template_message:"template message", test_build:"build on the test copy", live:"going live", privacy:"privacy or member data", money:"money", legal:"legal" };
 const MARIEL_MAY = ["design","marketing","template_message","test_build"];
 const KINDS = { task:"task", advice:"advice", claim:"took a task", report:"report", live_report:"live report", approval:"approval", live_approval:"approval to go live", stop:"stop" };
-let who = null, seen = "", armed = null, factor = null, timer = null, idle = null;
+let who = null, seen = "", armed = null, factor = null, timer = null, idle = null, picked = null, last = null;
 // Nothing is kept in the browser: closing or reloading the page signs you out.
 const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
 async function ok(promise) { const { data, error } = await promise; if (error) throw new Error(error.message); return data; }
 const api = {
   read: () => ok(sb.rpc("ai_board_person_read", { p_since: null, p_limit: 200 })),
   post: (m) => ok(sb.rpc("ai_board_person_post", { p_kind: m.kind, p_title: m.title, p_body: m.body ?? "", p_reply_to: m.replyTo ?? null, p_assigned_to: m.assignedTo ?? null, p_category: m.category ?? null })),
+  file: (task, tile, owner) => ok(sb.rpc("ai_board_person_file", { p_task: task, p_tile: tile, p_owner: owner })),
+  progress: (task, percent, note) => ok(sb.rpc("ai_board_person_progress", { p_task: task, p_percent: percent, p_note: note ?? "" })),
+  think: (task, w, text) => ok(sb.rpc("ai_board_person_think", { p_task: task, p_w: w, p_text: text })),
+  step: (task, text, hours, owner, due, kind, level) => ok(sb.rpc("ai_board_person_step", { p_task: task, p_text: text, p_hours: hours, p_owner: owner, p_due: due, p_kind: kind, p_level: level })),
+  agreeStep: (step) => ok(sb.rpc("ai_board_person_agree_step", { p_step: step })),
+  tick: (step, state) => ok(sb.rpc("ai_board_person_tick", { p_step: step, p_state: state })),
+  agree: (task, stage) => ok(sb.rpc("ai_board_person_agree", { p_task: task, p_stage: stage })),
+};
+// The dashboard's hooks: file a task under a tile and an owner, set its percentage, pick a tile, ask "What now?".
+const hooks = {
+  onFile: (t, tile, owner) => run(() => api.file(t.id, tile, owner), "Filed."),
+  onProgress: (t, percent, n) => run(() => api.progress(t.id, percent, n), percent === 100 ? "Ticked off." : "Set to " + percent + "%."),
+  onThink: (t, w, text) => run(() => api.think(t.id, w, text), "Saved."),
+  onStep: (t, text, hours, owner, due, kind, level) => run(() => api.step(t.id, text, hours, owner, due, kind, level), "Added."),
+  onAgreeStep: (x) => run(() => api.agreeStep(x.id), "Your tick is recorded."),
+  onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),
+  onAgree: (t, stage) => run(() => api.agree(t.id, stage), stage === "start" ? "Your yes is recorded." : "Your sign-off is recorded."),
+  onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true); },
+  onWhatNow: (p) => Dashboard.showWhatNow($("dash"), p, { ...hooks, who, tileName: (k) => ((last?.tiles || []).find((x) => x.key === k) || {}).name || k }),
+  onList: (p) => { picked = "__person_" + p.who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true); },
 };
 // Everything from the room is put on screen as plain text, never as page code.
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -51,6 +71,7 @@ function taskCard(t) {
     if (s !== "live, reported by Claude" && (!stoppedBy || (stoppedBy === "Mariel" && who === "andre"))) decide(row, t.id, "Stop", "stop", { kind:"stop", title:"Stopped", replyTo:t.id }, "Stopped.");
     card.append(row);
   }
+  if (last && window.Dashboard) card.append(Dashboard.taskControls(t, last, { ...hooks, who }));
   return card;
 }
 const when = (at) => new Date(at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" });
@@ -72,23 +93,29 @@ function fill(id, nodes, empty) { const box = $(id); box.replaceChildren(...(nod
 async function load(force) {
   if (!who) return;
   const data = await api.read();
-  const sig = JSON.stringify(data);
+  const sig = JSON.stringify(data) + picked;
   if (!force && sig === seen) return;
-  seen = sig;
-  const all = data.messages, tasks = all.filter((m) => m.kind === "task").reverse();
+  seen = sig; last = data;
+  const all = data.messages, tasks = (data.tasks || all.filter((m) => m.kind === "task")).slice().reverse();
   const needs = tasks.filter((t) => (t.assigned_to === "claude" || t.category) && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "waiting for Andre" || t.status === "stopped by Andre" || t.status === "reported by Claude"))));
   $("me").textContent = `Signed in as ${NAMES[data.you]}`;
+  const dash = window.Dashboard ? Dashboard.render($("dash"), data, { ...hooks, who, picked }) : null;
   fill("approvals", needs.map((t) => taskCard(t)), "Nothing waits for you.");
   fill("marielLog", all.filter((m) => m.kind === "approval" && m.author === "mariel").reverse().map((a) => marielCard(a, tasks.find((t) => t.id === a.reply_to))), "Mariel has approved nothing yet.");
   $("checks").textContent = "Last check-in: " + ["grok","claude","chatgpt"].map((w) => `${NAMES[w]} ${data.checks?.[w] ? when(data.checks[w]) : "not yet"}`).join(" · ");
-  fill("tasks", tasks.map((t) => taskCard(t)), "No tasks yet.");
+  let shown = tasks, head = "Tasks";
+  if (dash && picked === "__unfiled") { shown = tasks.filter((t) => dash.unfiled.some((u) => u.id === t.id)); head = "Tasks not filed under a tile"; }
+  else if (dash && picked && picked.startsWith("__person_")) { const p = dash.people[picked.slice(9)]; shown = tasks.filter((t) => p.list.some((u) => u.id === t.id)); head = `Open for ${p.name}`; }
+  else if (dash && picked) { const tile = dash.tiles.find((x) => x.key === picked); shown = tasks.filter((t) => tile && tile.tasks.some((u) => u.id === t.id)); head = `Tasks: ${tile ? tile.name : picked}`; }
+  $("tasksHead").textContent = head;
+  fill("tasks", shown.map((t) => taskCard(t)), picked ? "No tasks here yet." : "No tasks yet.");
   fill("messages", [...all].reverse().map((m) => {
     const c = el("div", "card");
     c.append(el("div", "meta", `#${m.id} · ${NAMES[m.author]} · ${KINDS[m.kind]}${m.reply_to ? " · answers #" + m.reply_to : ""} · ${new Date(m.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`), el("div", "title", m.title));
     if (m.body) c.append(el("div", "body", m.body));
     return c;
   }), "No messages yet.");
-  const labels = [`Approvals (${needs.length})`, `Messages (${all.length})`, `Tasks (${tasks.length})`];
+  const labels = [`Approvals (${needs.length})`, `Messages (${all.length})`, `Tasks (${shown.length})`];
   const on = [0,1,2].find((i) => $("s" + i).classList.contains("on")) ?? 0;
   $("tabs").replaceChildren(...labels.map((l, i) => { const b = el("button", i === on ? "on" : "", l); b.type = "button";
     b.onclick = () => { [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === i)); load(true); }; return b; }));
@@ -96,8 +123,8 @@ async function load(force) {
 
 function show(id) { for (const f of ["signin","newpass","enrol","second","room"]) $(f).hidden = f !== id; }
 async function out(why) {
-  clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = "";
-  for (const id of ["approvals","marielLog","messages","tasks"]) $(id).replaceChildren();
+  clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = ""; picked = null; last = null;
+  for (const id of ["approvals","marielLog","messages","tasks","dash"]) $(id).replaceChildren();
   for (const id of ["password","pw1","pw2","code1","code2","title","body"]) $(id).value = "";
   $("qr").removeAttribute("src"); $("secret").textContent = ""; show("signin");
   try { await sb.auth.signOut({ scope: "local" }); } catch (_) { /* already out */ }

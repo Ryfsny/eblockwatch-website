@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src https://fxtiizplzmcnprnpagop.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src https://fxtiizplzmcnprnpagop.supabase.co; base-uri 'none'; form-action 'none'">
 <title>eblockwatch Room</title>
+<link rel="stylesheet" href="dashboard.css">
 <style>
   :root { --bg:#f4f5f7; --card:#fff; --ink:#17202b; --soft:#5b6675; --line:#dde1e7; --accent:#0b5cad; --stop:#a8261d; --ok:#1d6b3a; --wait:#8a5a00; }
   @media (prefers-color-scheme: dark) { :root { --bg:#11151b; --card:#1a2029; --ink:#e7ebf0; --soft:#9aa5b4; --line:#2c3542; --accent:#6cb0ff; --stop:#ff8b80; --ok:#6fd394; --wait:#f0bd5c; } }
@@ -20,6 +21,7 @@
   button.main { background:var(--accent); border-color:var(--accent); color:var(--card); }
   button.stop { color:var(--stop); border-color:var(--stop); }
   input, select, textarea { width:100%; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  select.small { width:auto; }
   .signin { max-width:380px; margin:32px auto; padding:20px 16px; display:grid; gap:12px; }
   .tabs { display:none; }
   main { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; padding:0 16px 24px; align-items:start; }
@@ -74,6 +76,7 @@
 <div id="room" hidden>
   <header><h1>eblockwatch Room</h1><div class="meta"><span id="me"></span> <button id="out">Sign out</button></div></header>
   <div class="meta checks" id="checks"></div>
+  <section id="dash"></section>
   <nav class="tabs" id="tabs"></nav>
   <main>
     <section id="s0" class="on"><h2>Approvals</h2><div id="approvals"></div><h2>Approved by Mariel</h2><div id="marielLog"></div></section>
@@ -87,11 +90,12 @@
         <button class="main">Post</button>
       </form>
       <div id="messages"></div></section>
-    <section id="s2"><h2>Tasks</h2><div id="tasks"></div></section>
+    <section id="s2"><h2 id="tasksHead">Tasks</h2><div id="tasks"></div></section>
   </main>
 </div>
 <div id="note" role="status"></div>
 <script src="room-supabase.js"></script>
+<script src="dashboard.js"></script>
 <script src="room.js"></script>
 </body>
 </html>
