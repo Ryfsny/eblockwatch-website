@@ -40,11 +40,11 @@ const hooks = {
   onStep: (t, text, hours, owner, due, kind, level) => run(() => api.step(t.id, text, hours, owner, due, kind, level), "Added."),
   onAgreeStep: (x) => run(() => api.agreeStep(x.id), "Your tick is recorded."),
   onApprove: (t) => run(() => api.post({ kind: "approval", title: "Approved to build and test", replyTo: t.id }), "Recorded."),
-  onBox: (text) => run(() => api.post({ kind: "advice", title: ("MacGyver: " + text).slice(0, 160), body: text }), "In the MacGyver box."),
+  onBox: (text) => run(async () => askClaude(await api.post({ kind: "advice", title: ("MacGyver: " + text).slice(0, 160), body: text })), "In the MacGyver box."),
   // THE THINK TANK IN THE BOX (Andre, 1 Dec): a reply under an entry; closing an answered question; and the OK that sends
   // a solution to triage as a job. The job is written by the person whose OK it is, so their yes is already counted.
   // Architecture (Mariel's OK) is a build job and goes through the build approvals; anything else (Andre's OK) is a design job.
-  onBoxReply: (m, text) => run(() => api.post({ kind: "advice", title: ("Reply: " + text).slice(0, 160), body: text, replyTo: m.id }), "Added under the entry."),
+  onBoxReply: (m, text) => run(async () => { await api.post({ kind: "advice", title: ("Reply: " + text).slice(0, 160), body: text, replyTo: m.id }); askClaude(m.id); }, "Added under the entry."),
   onBoxClose: (m) => run(() => api.post({ kind: "advice", title: "Closed: answered", body: "Answered. No job needed.", replyTo: m.id }), "Closed."),
   onBoxJob: (m, a, okBy) => run(() => api.post({ kind: "task", title: String(m.body || m.title).replace(/^MacGyver:\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 150),
     body: ("From the MacGyver box, entry " + m.id + ".\n\nThe problem:\n" + (m.body || m.title) + "\n\nClaude's answer:\n" + (a.body || a.title)).slice(0, 3900),
@@ -61,6 +61,18 @@ const hooks = {
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 let noteTimer;
 function note(t) { const n = $("note"); n.textContent = t; n.style.display = "block"; clearTimeout(noteTimer); noteTimer = setTimeout(() => n.style.display = "none", 6000); }
+// INSTANT ANSWERS (Andre, 1 Dec 2026: "when it's dropped in, comes here, answers and goes back there immediately").
+// The room's answering program (box-answer) is live. Until Andre's AI key is set it says "not switched on" and the page stays quiet.
+// When on: after an entry or a reply is saved, the room is asked to have Claude answer under it. If that fails, nothing
+// is lost: the entry is kept and still waits for Claude.
+const INSTANT_ANSWERS = true;   // on since 1 Dec 2026: Andre's go-ahead and Mariel's OK (room 210, 212). It answers once Andre's AI key is set.
+function askClaude(entryId) {
+  if (!INSTANT_ANSWERS || !entryId) return;
+  sb.functions.invoke("box-answer", { body: { entry: Number(entryId) } })
+    .then(({ data, error }) => { if (error || !data) throw new Error("no answer"); if (data.answered) note("Claude has answered."); else if (data.why !== "nothing waits for Claude" && data.why !== "not switched on") note("Claude could not answer at once. Your entry is kept."); })
+    .catch(() => note("Claude could not answer at once. Your entry is kept."))
+    .finally(() => load(true).catch(() => {}));
+}
 async function run(fn, done) { try { await fn(); if (done) note(done); await load(true); } catch (e) { note(e.message); } }
 
 // A decision needs two taps.
