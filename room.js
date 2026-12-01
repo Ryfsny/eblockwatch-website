@@ -44,9 +44,9 @@ const hooks = {
   onTileEta: (tile, eta) => run(() => api.eta(tile.key, eta), "Date set."),
   onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),
   onAgree: (t, stage) => run(() => api.agree(t.id, stage), stage === "start" ? "Your yes is recorded." : "Your sign-off is recorded."),
-  onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => { if (key) $("s2").scrollIntoView({ behavior: "smooth", block: "start" }); }); },
+  onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => { if (key) $("surface").scrollIntoView({ behavior: "smooth", block: "start" }); }); },
   onWhatNow: (p) => Dashboard.showWhatNow($("dash"), p, { ...hooks, who, tileName: (k) => ((last?.tiles || []).find((x) => x.key === k) || {}).name || k }),
-  onList: (p) => { picked = "__person_" + p.who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => $("s2").scrollIntoView({ behavior: "smooth", block: "start" })); },
+  onList: (p) => { picked = "__person_" + p.who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => $("surface").scrollIntoView({ behavior: "smooth", block: "start" })); },
 };
 // Everything from the room is put on screen as plain text, never as page code.
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -111,6 +111,7 @@ async function load(force) {
   const all = data.messages, tasks = (data.tasks || all.filter((m) => m.kind === "task")).slice().reverse();
   const needs = tasks.filter((t) => (t.assigned_to === "claude" || t.category) && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "waiting for Andre" || t.status === "stopped by Andre" || t.status === "reported by Claude"))));
   $("me").textContent = `Signed in as ${NAMES[data.you]}`;
+  const mainEl = document.querySelector("main"); $("tabs").after(mainEl);   // back in its place before the picture is redrawn
   const dash = window.Dashboard ? Dashboard.render($("dash"), data, { ...hooks, who, picked }) : null;
   fill("approvals", needs.map((t) => taskCard(t)), "Nothing waits for you.");
   fill("marielLog", all.filter((m) => m.kind === "approval" && m.author === "mariel").reverse().map((a) => marielCard(a, tasks.find((t) => t.id === a.reply_to))), "Mariel has approved nothing yet.");
@@ -118,7 +119,8 @@ async function load(force) {
   let shown = tasks, head = "Tasks";
   const pl = dash ? Dashboard.pickList(dash, picked, who) : null;
   if (pl) { shown = pl.order.map((id) => tasks.find((x) => x.id === id)).filter(Boolean); head = pl.head; }
-  document.querySelector("main").classList.toggle("focus", !!pl);
+  mainEl.classList.toggle("focus", !!pl);
+  if (pl && $("surface")) $("surface").append(mainEl);   // the picked jobs come to the front, under the buttons
   $("tasksHead").textContent = head;
   fill("tasks", shown.map((t) => taskCard(t)), picked ? "No tasks here yet." : "No tasks yet.");
   fill("messages", [...all].reverse().map((m) => {
@@ -136,6 +138,7 @@ async function load(force) {
 function show(id) { for (const f of ["signin","newpass","enrol","second","room"]) $(f).hidden = f !== id; }
 async function out(why) {
   clearInterval(timer); clearTimeout(idle); who = armed = factor = null; seen = ""; picked = null; last = null;
+  const mainEl = document.querySelector("main"); mainEl.classList.remove("focus"); $("tabs").after(mainEl);   // out of the surface before the picture is cleared
   try { localStorage.removeItem(SINCE); } catch (_) { /* no storage */ }
   for (const id of ["approvals","marielLog","messages","tasks","dash"]) $(id).replaceChildren();
   for (const id of ["password","pw1","pw2","code1","code2","title","body"]) $(id).value = "";
@@ -153,7 +156,10 @@ function touched() {
 document.addEventListener("pointerdown", touched); document.addEventListener("keydown", touched);
 async function openRoom() {
   const data = await api.read();           // refused unless this login is on the room's list and passed the code
-  who = data.you; show("room"); touched(); await load(true);
+  who = data.you; show("room"); touched();
+  picked = "__wait_" + who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2));   // your own jobs first
+  await load(true);
+  if (last && window.Dashboard && !Dashboard.compute(last).tasks.some((x) => x.waiting.includes(who))) { picked = null; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 0)); await load(true); }
   timer = setInterval(() => load(false).catch((e) => note(e.message)), 7000);
 }
 function form(id, fn) { $(id).onsubmit = async (e) => { e.preventDefault(); const b = $(id).querySelector("button"); b.disabled = true; try { await fn(); } catch (err) { note(err.message); } finally { b.disabled = false; } }; }

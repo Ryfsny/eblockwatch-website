@@ -331,6 +331,7 @@
   function taskLine(t, opts) {
     const line = el("label", "next");
     const tick = el("input"); tick.type = "checkbox"; tick.checked = t.nextStep ? false : t.percent >= 99;
+    tick.disabled = t.nextStep ? !mayTick(t.nextStep, opts.who) : !mayProgress(t.owner, opts.who);
     tick.onchange = () => { tick.disabled = true; if (t.nextStep) opts.onTick(t.nextStep, "done"); else opts.onProgress(t, tick.checked ? 100 : 0, tick.checked ? "ticked off" : "unticked"); };
     const what = t.nextStep ? `#${t.id} ${t.title} → ${t.nextStep.text} (${t.nextStep.hours} h, ${NAMES[t.nextStep.owner] || t.nextStep.owner})` : `#${t.id} ${t.title}`;
     line.append(tick, dot(t.robot), el("span", "", what), el("span", "meta", ` ${t.percent}%`));
@@ -375,6 +376,16 @@
     head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick, c.tasks.filter((t) => t.robot === "red" && t.waiting.includes(o.who)).length));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
     root.append(head, namesBar(c, o.picked, o.onPick));
+    // THE SURFACE (Andre, 1 Dec): "they should actually come to the front so you don't have to search". The page puts the
+    // picked jobs in here, right under the buttons.
+    const surface = el("div", "surface"); surface.id = "surface";
+    if (o.picked) {
+      const bar = el("div", "row surface-bar"); const b = el("button", "main small", "✕ Show everything again"); b.type = "button"; b.onclick = () => o.onPick(null); bar.append(b);
+      const tile = c.tiles.find((t) => t.key === o.picked);
+      if (tile && o.onTileEta) { const lab = el("label", "date-set"); const d = el("input"); d.type = "date"; d.value = tile.eta || ""; d.onchange = () => { if (d.value) o.onTileEta(tile, d.value); }; lab.append(el("span", "", `${tile.name} ETA `), d); bar.append(lab); }
+      surface.append(bar);
+    }
+    root.append(surface);
     // START HERE: the signed-in person's most urgent job, with their Done button. Done brings up the next one.
     const me = c.people[o.who];
     if (me) {
@@ -399,12 +410,6 @@
       grid.append(tileCard(u, o.onPick, o.picked === "__unfiled"));
     }
     root.append(grid);
-    if (o.picked) {
-      const bar = el("div", "row"); const b = el("button", "small", "Show all tasks again"); b.type = "button"; b.onclick = () => o.onPick(null); bar.append(b);
-      const tile = c.tiles.find((t) => t.key === o.picked);
-      if (tile && o.onTileEta) { const lab = el("label", "date-set"); const d = el("input"); d.type = "date"; d.value = tile.eta || ""; d.onchange = () => { if (d.value) o.onTileEta(tile, d.value); }; lab.append(el("span", "", `${tile.name} ETA `), d); bar.append(lab); }
-      root.append(bar);
-    }
     root.append(el("h2", "", "Who does what next"));
     const row = el("div", "people");
     for (const who of PEOPLE) row.append(personBox(c.people[who], o));
@@ -422,6 +427,9 @@
   }
   function showWhatNow(root, p, opts) { openWhatNow = p.who; const slot = root.querySelector(".whatnow-slot"); slot.replaceChildren(whatNowCard(p, opts)); slot.scrollIntoView({ block: "nearest" }); }
 
+  // Whose click counts (the database refuses the rest): a step is ticked by its owner; Both by either; an AI's by a person.
+  const mayTick = (x, who) => (who === "andre" || who === "mariel") && (x.owner === who || x.owner === "both" || AIS.includes(x.owner));
+  const mayProgress = (owner, who) => (who === "andre" || who === "mariel") && (owner === who || owner === "both" || AIS.includes(owner));
   // THE STEPS on a task: each with its time, owner, due date and tick box; a line to add one. The task's percentage follows.
   function stepsBlock(t, opts, open) {
     const box = el("details", "steps-box"); box.open = !!open;
@@ -433,7 +441,8 @@
     const KIND = { step:"", extra:"Extra", bug:"Bug", fix:"Fix" };
     for (const x of t.steps) {
       const row = el("label", "step" + (x.state === "dropped" ? " dropped" : "") + (x.joined ? "" : " pending"));
-      const tick = el("input"); tick.type = "checkbox"; tick.checked = x.state === "done"; tick.disabled = x.state === "dropped" || !x.joined;
+      const tick = el("input"); tick.type = "checkbox"; tick.checked = x.state === "done"; tick.disabled = x.state === "dropped" || !x.joined || !mayTick(x, opts.who);
+      if (!mayTick(x, opts.who)) tick.title = `Only ${NAMES[x.owner] || x.owner} can tick this`;
       tick.onchange = () => { tick.disabled = true; opts.onTick(x, tick.checked ? "done" : "open"); };
       const tag = (x.level === "bullseye" ? "Bullseye · " : "") + (KIND[x.kind] ? `${KIND[x.kind]} · ` : "");
       row.append(tick, el("span", "step-text", x.text), el("span", "meta", `${tag}${x.hours} h · ${NAMES[x.owner] || x.owner}${x.due ? " · due " + x.due : ""}${x.state === "dropped" ? " · dropped" : ""}`));
@@ -514,6 +523,7 @@
       for (const s of STEPS) {
         const b = el("button", "small" + (me.percent === s ? " on" : ""), s + "%"); b.type = "button";
         b.title = me.setByHand ? `Set by ${NAMES[(data.progress[t.id] || {}).by] || "a person"}` : "Follows the task's status until someone sets it, or until it has steps";
+        b.disabled = !mayProgress(me.owner || t.assigned_to, opts.who);
         b.onclick = () => opts.onProgress(t, s, "set below");
         steps.append(b);
       }
