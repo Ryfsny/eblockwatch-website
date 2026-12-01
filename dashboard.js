@@ -89,7 +89,10 @@
       const missing = ["andre", "mariel"].filter((w) => !opened.has(w)).map((w) => NAMES[w]).join(" and ");
       const st = t.status || "";
       const finished = !stopped && (bullseyeDone || (done && !bKept.length));
-      const eta = (data.due || {})[t.id] || null, dateRobot = finished ? "green" : zone(eta, t.created_at, today);
+      // A date is a date only when Andre or Mariel set it (Andre, 1 Dec: "we can't just suck our thumbs and create an ETA").
+      // A date Claude wrote is a proposal: shown faintly, and it colours nothing. No agreed date is not a fault.
+      const eta = (data.due || {})[t.id] || null, etaProposed = eta ? null : ((data.due_proposed || {})[t.id] || null);
+      const dateRobot = finished ? "green" : zone(eta, t.created_at, today);
       // WHO IT WAITS FOR (Andre, 1 Dec): one, two or three names next to the colour. Click Done and your name leaves.
       const people2 = (xs) => [...new Set(xs.flatMap((w) => w === "both" ? ["andre", "mariel"] : [w]))];
       // TRIAGE (1 Dec, after Andre: "you haven't triaged this properly"). A job waits for whoever holds it:
@@ -130,9 +133,8 @@
       else if (needsPerson) { robot = "red"; need = why; }
       else if (waiting.length) { robot = "amber"; need = why; }
       else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
-      else if (!eta) { robot = "amber"; need = "set a date"; }
       else if (dateRobot === "amber") { robot = "amber"; need = "due soon"; }
-      return { ...t, robot, need, eta, dateRobot, waiting, finished, isRule, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
+      return { ...t, robot, need, eta, etaProposed, dateRobot, waiting, finished, isRule, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
         steps, kept, bKept, pending, total, bTotal, openSteps: open.length, nextStep: open[0] || null, opened, signed, hit, counted, done, bullseye, bullseyeDone,
         percent, setByHand: !!p && !kept.length, note: p ? p.note : "" };
     });
@@ -148,7 +150,7 @@
       const first = all.map((t) => t.created_at).filter(Boolean).sort()[0];
       const dateRobot = complete ? "green" : zone(tile.eta, first, today);
       // No grey (Andre, 1 Dec): a tile with nothing agreed yet, or with no date, has something to be done, so amber.
-      let robot = complete || tile.key === "rules" ? "green" : worst([...all.map((t) => t.robot), dateRobot || "amber", all.length ? "green" : "amber"]);
+      let robot = complete || tile.key === "rules" ? "green" : worst([...all.map((t) => t.robot), dateRobot || "green", all.length ? "green" : "amber"]);
       return { ...tile, tasks: all, counts: count(all.filter((t) => !t.isRule)), robot, dateRobot, open: mine.filter((t) => t.percent < 100).length, done: mine.filter((t) => t.percent === 100).length,
         percent, bullseye: avg(mine.filter((t) => t.bullseye != null).map((t) => t.bullseye)) };
     });
@@ -200,9 +202,11 @@
     for (const k of ["red", "amber", "green"]) { const i = el("span", "count" + (c[k] ? "" : " zero")); i.append(dot(k), el("span", "", String(c[k]))); i.title = SAYS[k]; row.append(i); }
     return row;
   }
-  function dateChip(eta, robot) {
-    const c = el("span", "date-chip"); c.style.background = tint(robot || "amber");
-    c.append(dot(robot || "amber"), el("span", "", eta ? shortDate(eta) : "no date")); return c;
+  function dateChip(eta, robot, proposed) {
+    const c = el("span", "date-chip");
+    if (eta) { c.style.background = tint(robot || "green"); c.append(dot(robot || "green"), el("span", "", shortDate(eta))); }
+    else { c.classList.add("undated"); c.append(el("span", "", proposed ? `proposed ${shortDate(proposed)}` : "date to be agreed")); }
+    return c;
   }
   // What the signed-in person's Done does for this job: their yes, their step, their tick-in, their approval, their sign-off.
   function myDone(t, who, opts) {
@@ -261,6 +265,28 @@
     }
     return bar;
   }
+  // THE MACGYVER BOX (Andre, 1 Dec): "an open chat spot... where we will put in our problems and look for and triage them
+  // into the correct spots... right at the top." Anyone signed in drops a problem, a fix or an adjustment here. It is kept
+  // as a room message whose heading starts "MacGyver:". It is sorted when a job is made from it (a task that answers it).
+  function macgyverBox(data, c, opts) {
+    const wrap = el("div", "macgyver");
+    const form = el("form", "macgyver-form"), input = el("input"), go = el("button", "main", "Drop it in");
+    input.maxLength = 1500; input.required = true; input.placeholder = "A problem, a fix, an adjustment. Drop it here.";
+    go.type = "submit";
+    form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBox) return; go.disabled = true; opts.onBox(v); };
+    form.append(el("span", "macgyver-label", "🧰 MacGyver box"), input, go);
+    wrap.append(form);
+    const items = (data.messages || []).filter((m) => m.kind === "advice" && /^MacGyver:/i.test(m.title || ""));
+    const open = items.filter((m) => !c.tasks.some((t) => t.reply_to === m.id));
+    if (items.length) {
+      const list = el("div", "macgyver-list");
+      for (const m of open.slice().reverse()) { const row = el("div", "macgyver-item"); row.append(dot("amber"), el("span", "", `${NAMES[m.author] || m.author}: ${m.body || m.title.replace(/^MacGyver:\s*/i, "")}`)); list.append(row); }
+      if (items.length - open.length) list.append(el("div", "meta", `${items.length - open.length} sorted into jobs`));
+      if (open.length) list.prepend(el("div", "meta", `${open.length} waiting to be sorted`));
+      wrap.append(list);
+    }
+    return wrap;
+  }
   // Which jobs a pick shows below, most urgent first, and the heading for them.
   function pickList(c, picked, who) {
     if (!picked) return null;
@@ -318,7 +344,7 @@
     const more = el("details", "how"); more.append(el("summary", "", "How it works"));
     for (const line of [
       "Red: a person must click before work can carry on (a yes, an approval, your step, an extra to tick in, a sign-off), or the job is stopped, late or has a bug. Amber: in progress with nobody waiting on a person (an AI is working, or a tile or a date is still to be chosen). Green: on plan, or done. The worst light below sets the light above.",
-      "Dates: every job and every tile has an ETA. The date is green while there is time, amber in the last third of the time (or the last 7 days), red once it has passed.",
+      "Dates: a date is agreed by Andre and Mariel together, once the work is decided; nobody guesses one. An agreed date is green while there is time, amber in the last third of the time (or the last 7 days), red once it has passed. A date Claude suggests shows as 'proposed' and colours nothing.",
       "Names: next to each colour are the names the job is waiting for. Press Done and your name leaves. When no name is left, the job is done.",
       "100% is when every task on the board is signed off by both Andre and Mariel. Nothing is typed: a task is its ticked hours over its total, a tile is the average of its tasks, the target is the average of the tiles that have tasks.",
       "Levels, pyramid from the bottom and dartboard from the outside in: Foundations (system health, back office), Join and know (member groups, live activity), Watch and respond (control map, situation room, smart tracking, trips, local crime), Voice, money, reach (business, marketing and sales, eblockshop), then the target.",
@@ -353,7 +379,7 @@
     box.style.borderTop = "6px solid " + LIT[p.robot || "none"];
     const top = el("div", "person-top"); top.append(robotIcon(p.robot), el("div", "person-name", p.name)); box.append(top);
     if (p.total) box.append(countsRow(p.counts)); else box.append(el("div", "meta", "nothing yet"));
-    if (p.next) { const r = el("div", "robot-row"); r.append(robotChip(p.next), dateChip(p.next.eta, p.next.dateRobot), whoRow(p.next, opts)); box.append(taskLine(p.next, opts), r); }
+    if (p.next) { const r = el("div", "robot-row"); r.append(robotChip(p.next), dateChip(p.next.eta, p.next.dateRobot, p.next.etaProposed), whoRow(p.next, opts)); box.append(taskLine(p.next, opts), r); }
     if (p.who === opts.who || (p.who === "both" && (opts.who === "andre" || opts.who === "mariel"))) {
       const b = el("button", "main small", "What now?"); b.type = "button"; b.onclick = () => opts.onWhatNow(p); box.append(b);
     }
@@ -366,7 +392,7 @@
     card.append(el("div", "meta", `What now, ${p.name}?`));
     const t = p.next;
     if (!t) { card.append(el("div", "title", "Nothing open for you. Pick a tile and add something, or rest.")); return card; }
-    const rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot), whoRow(t, opts));
+    const rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot, t.etaProposed), whoRow(t, opts));
     card.append(rr, el("div", "title", `#${t.id} ${t.title}`));
     if (t.body) card.append(el("div", "body", t.body));
     card.append(el("div", "meta", `${t.tile ? opts.tileName(t.tile) : "no tile yet"} · ${t.percent}%`));
@@ -386,7 +412,7 @@
     const head = el("div", "dash-head");
     head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick, c.tasks.filter((t) => t.robot === "red" && t.waiting.includes(o.who)).length));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
-    root.append(head, namesBar(c, o.picked, o.onPick));
+    root.append(head, namesBar(c, o.picked, o.onPick), macgyverBox(data, c, o));
     // THE SURFACE (Andre, 1 Dec): "they should actually come to the front so you don't have to search". The page puts the
     // picked jobs in here, right under the buttons.
     const surface = el("div", "surface"); surface.id = "surface";
@@ -402,7 +428,7 @@
     if (me) {
       const start = el("div", "start"); start.style.borderColor = LIT[me.robot];
       if (me.next) {
-        const t = me.next, rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot), whoRow(t, o));
+        const t = me.next, rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot, t.etaProposed), whoRow(t, o));
         const all = el("button", "small", `See all my ${me.open}`); all.type = "button"; all.onclick = () => o.onList(me);
         start.append(el("div", "start-label", `${me.name}, start here`), el("div", "start-title", `#${t.id} ${t.title}`), rr, all);
       } else start.append(el("div", "start-label", `${me.name}: nothing waits for you`), dot("green"));
@@ -429,7 +455,7 @@
       const fold = el("details", "proposed-fold"); fold.open = c.proposed.length <= 6;
       const sum = el("summary", ""); sum.append(dot("amber"), el("span", "", ` Waiting for a yes (${c.proposed.length})`)); fold.append(sum);
       const list = el("div", "proposed");
-      for (const t of c.proposed) { const card = el("div", "card"); card.style.borderLeft = "6px solid " + LIT[t.robot]; const rr = el("div", "robot-row"); rr.append(dateChip(t.eta, t.dateRobot), whoRow(t, o)); card.append(rr, el("div", "title", `#${t.id} ${t.title}`)); list.append(card); }
+      for (const t of c.proposed) { const card = el("div", "card"); card.style.borderLeft = "6px solid " + LIT[t.robot]; const rr = el("div", "robot-row"); rr.append(dateChip(t.eta, t.dateRobot, t.etaProposed), whoRow(t, o)); card.append(rr, el("div", "title", `#${t.id} ${t.title}`)); list.append(card); }
       fold.append(list); root.append(fold);
     }
     const slot = el("div", "whatnow-slot"); root.append(slot);
@@ -548,7 +574,7 @@
   // Puts the robot on a task card below: a coloured edge and a chip that says in a few words what it needs.
   function robotOn(card, t, data, opts) {
     const me = compute(data).tasks.find((x) => x.id === t.id); if (!me) return;
-    const rr = el("div", "robot-row"); rr.append(robotChip(me), dateChip(me.eta, me.dateRobot), whoRow(me, opts || {}));
+    const rr = el("div", "robot-row"); rr.append(robotChip(me), dateChip(me.eta, me.dateRobot, me.etaProposed), whoRow(me, opts || {}));
     card.style.borderLeft = "6px solid " + LIT[me.robot]; card.prepend(rr);
   }
   window.Dashboard = { compute, render, showWhatNow, taskControls, robotOn, pickList, NAMES, PEOPLE, WS, statusPercent };

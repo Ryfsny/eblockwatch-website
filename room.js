@@ -40,6 +40,7 @@ const hooks = {
   onStep: (t, text, hours, owner, due, kind, level) => run(() => api.step(t.id, text, hours, owner, due, kind, level), "Added."),
   onAgreeStep: (x) => run(() => api.agreeStep(x.id), "Your tick is recorded."),
   onApprove: (t) => run(() => api.post({ kind: "approval", title: "Approved to build and test", replyTo: t.id }), "Recorded."),
+  onBox: (text) => run(() => api.post({ kind: "advice", title: ("MacGyver: " + text).slice(0, 160), body: text }), "In the MacGyver box."),
   onDue: (t, eta) => run(() => api.due(t.id, eta), "Date set."),
   onTileEta: (tile, eta) => run(() => api.eta(tile.key, eta), "Date set."),
   onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),
