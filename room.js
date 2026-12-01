@@ -103,11 +103,23 @@ function marielCard(a, t) {
 }
 function fill(id, nodes, empty) { const box = $(id); box.replaceChildren(...(nodes.length ? nodes : [el("div", "card meta", empty)])); }
 
+// NEVER WIPE WHAT SOMEONE IS TYPING (1 Dec 2026). The page checks the room every 7 seconds and redraws when anything
+// changed. A redraw rebuilds every box, so it would empty the MacGyver box, a think-tank answer or a step while a person
+// is still typing in it. So: while the cursor is in a box and a key was pressed in the last two minutes, the redraw waits.
+// It happens on the first check after they finish. Their own button press always redraws at once.
+let lastKey = 0;
+document.addEventListener("input", () => { lastKey = Date.now(); }, true);
+function holdRedraw(active, last, now) {
+  if (!active || !/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName || "")) return false;
+  if (active.type === "checkbox" || active.type === "button" || active.type === "submit") return false;
+  return now - last < 120000;
+}
 async function load(force) {
   if (!who) return;
   const data = await api.read();
   const sig = JSON.stringify(data) + picked;
   if (!force && sig === seen) return;
+  if (!force && holdRedraw(document.activeElement, lastKey, Date.now())) return;   // seen is left as it was: the redraw comes on a later check
   seen = sig; last = data;
   const all = data.messages, tasks = (data.tasks || all.filter((m) => m.kind === "task")).slice().reverse();
   const needs = tasks.filter((t) => (t.assigned_to === "claude" || t.category) && (t.status === "waiting for approval" || t.status === "stopped by Mariel" || (data.you === "andre" && (t.status === "waiting for Andre" || t.status === "stopped by Andre" || t.status === "reported by Claude"))));
