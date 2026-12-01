@@ -225,6 +225,29 @@
     }
     return row;
   }
+  // THE WAY IN (Andre, 1 Dec): "look for all the red dots and go and click on the red dots". Three big buttons, one per
+  // colour, each with its number. Click one and the list below shows only those jobs, emergencies first.
+  function lightsBar(counts, picked, onPick) {
+    const bar = el("div", "lights");
+    for (const k of ["red", "amber", "green"]) {
+      const b = el("button", "light" + (picked === "__robot_" + k ? " on" : "")); b.type = "button"; b.style.background = tint(k); b.style.borderColor = LIT[k];
+      const d = dot(k); d.classList.add("big"); b.append(d, el("span", "light-n", String(counts[k])), el("span", "light-t", SAYS[k]));
+      b.onclick = () => onPick(picked === "__robot_" + k ? null : "__robot_" + k);
+      bar.append(b);
+    }
+    return bar;
+  }
+  // Which jobs a pick shows below, most urgent first, and the heading for them.
+  function pickList(c, picked) {
+    if (!picked) return null;
+    const urgent = (a, b) => RANK[b.robot] - RANK[a.robot] || a.id - b.id;
+    let list, head;
+    if (picked === "__unfiled") { list = c.unfiled; head = "No tile yet"; }
+    else if (picked.startsWith("__robot_")) { const k = picked.slice(8); list = c.tasks.filter((t) => t.robot === k); head = `${SAYS[k]} (${list.length})`; }
+    else if (picked.startsWith("__person_")) { const p = c.people[picked.slice(9)]; list = p ? p.list : []; head = p ? `For ${p.name} (${list.length})` : "Tasks"; }
+    else { const tile = c.tiles.find((x) => x.key === picked); list = tile ? tile.tasks : []; head = tile ? `${tile.name} (${list.length})` : "Tasks"; }
+    return { order: list.slice().sort(urgent).map((t) => t.id), head };
+  }
   function robotChip(t) { const c = el("span", "robot-chip"); c.style.background = tint(t.robot); c.append(dot(t.robot), el("span", "", t.need)); return c; }
 
   // THE ONE SPOT. Five bands, the target at the top, the number worked out from the tiles.
@@ -333,9 +356,20 @@
     const o = { ...opts, tileName };
     root.replaceChildren();
     const head = el("div", "dash-head");
-    head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), countsRow(c.pyramid.counts));
+    head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
     root.append(head);
+    // START HERE: the signed-in person's most urgent job, with their Done button. Done brings up the next one.
+    const me = c.people[o.who];
+    if (me) {
+      const start = el("div", "start"); start.style.borderColor = LIT[me.robot];
+      if (me.next) {
+        const t = me.next, rr = el("div", "robot-row"); rr.append(robotChip(t), dateChip(t.eta, t.dateRobot), whoRow(t, o));
+        const all = el("button", "small", `See all my ${me.open}`); all.type = "button"; all.onclick = () => o.onList(me);
+        start.append(el("div", "start-label", `${me.name}, start here`), el("div", "start-title", `#${t.id} ${t.title}`), rr, all);
+      } else start.append(el("div", "start-label", `${me.name}: nothing waits for you`), dot("green"));
+      root.append(start);
+    }
     const pics = el("div", "dash-pics");
     const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid));
     const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid));
@@ -480,5 +514,5 @@
     const rr = el("div", "robot-row"); rr.append(robotChip(me), dateChip(me.eta, me.dateRobot), whoRow(me, opts || {}));
     card.style.borderLeft = "6px solid " + LIT[me.robot]; card.prepend(rr);
   }
-  window.Dashboard = { compute, render, showWhatNow, taskControls, robotOn, NAMES, PEOPLE, WS, statusPercent };
+  window.Dashboard = { compute, render, showWhatNow, taskControls, robotOn, pickList, NAMES, PEOPLE, WS, statusPercent };
 })();

@@ -38,9 +38,9 @@ const hooks = {
   onTileEta: (tile, eta) => run(() => api.eta(tile.key, eta), "Date set."),
   onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),
   onAgree: (t, stage) => run(() => api.agree(t.id, stage), stage === "start" ? "Your yes is recorded." : "Your sign-off is recorded."),
-  onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true); },
+  onPick: (key) => { picked = key; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => { if (key) $("s2").scrollIntoView({ behavior: "smooth", block: "start" }); }); },
   onWhatNow: (p) => Dashboard.showWhatNow($("dash"), p, { ...hooks, who, tileName: (k) => ((last?.tiles || []).find((x) => x.key === k) || {}).name || k }),
-  onList: (p) => { picked = "__person_" + p.who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true); },
+  onList: (p) => { picked = "__person_" + p.who; [0,1,2].forEach((k) => $("s" + k).classList.toggle("on", k === 2)); load(true).then(() => $("s2").scrollIntoView({ behavior: "smooth", block: "start" })); },
 };
 // Everything from the room is put on screen as plain text, never as page code.
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -110,9 +110,9 @@ async function load(force) {
   fill("marielLog", all.filter((m) => m.kind === "approval" && m.author === "mariel").reverse().map((a) => marielCard(a, tasks.find((t) => t.id === a.reply_to))), "Mariel has approved nothing yet.");
   $("checks").textContent = "Last check-in: " + ["grok","claude","chatgpt"].map((w) => `${NAMES[w]} ${data.checks?.[w] ? when(data.checks[w]) : "not yet"}`).join(" · ");
   let shown = tasks, head = "Tasks";
-  if (dash && picked === "__unfiled") { shown = tasks.filter((t) => dash.unfiled.some((u) => u.id === t.id)); head = "Tasks not filed under a tile"; }
-  else if (dash && picked && picked.startsWith("__person_")) { const p = dash.people[picked.slice(9)]; shown = tasks.filter((t) => p.list.some((u) => u.id === t.id)); head = `Open for ${p.name}`; }
-  else if (dash && picked) { const tile = dash.tiles.find((x) => x.key === picked); shown = tasks.filter((t) => tile && tile.tasks.some((u) => u.id === t.id)); head = `Tasks: ${tile ? tile.name : picked}`; }
+  const pl = dash ? Dashboard.pickList(dash, picked) : null;
+  if (pl) { shown = pl.order.map((id) => tasks.find((x) => x.id === id)).filter(Boolean); head = pl.head; }
+  document.querySelector("main").classList.toggle("focus", !!pl);
   $("tasksHead").textContent = head;
   fill("tasks", shown.map((t) => taskCard(t)), picked ? "No tasks here yet." : "No tasks yet.");
   fill("messages", [...all].reverse().map((m) => {

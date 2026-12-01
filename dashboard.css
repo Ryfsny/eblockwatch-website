@@ -63,3 +63,14 @@ button.small, select.small { padding:4px 8px; font-size:13px; }
 .who { display:inline-block; font-weight:700; font-size:13px; border:2px solid var(--ink); border-radius:999px; padding:1px 10px; background:var(--card); color:var(--ink); }
 button.who.me { background:var(--accent); border-color:var(--accent); color:var(--card); cursor:pointer; padding:4px 12px; } .who.done { border-color:#2e9e5b; color:#2e9e5b; }
 .date-set { display:inline-flex; gap:4px; align-items:center; font-size:13px; } .date-set input { width:auto; padding:3px 6px; font-size:13px; }
+/* The way in: three big colour buttons, and Start here. */
+.lights { display:flex; gap:10px; flex-wrap:wrap; }
+.light { display:inline-flex; gap:8px; align-items:center; border:3px solid; border-radius:14px; padding:8px 16px; color:#111; font-weight:800; cursor:pointer; }
+.light.on { outline:4px solid var(--ink); } .light-n { font-size:28px; line-height:1; } .light-t { font-size:15px; } .dot.big { width:22px; height:22px; }
+.start { background:var(--card); border:3px solid; border-radius:12px; padding:12px 14px; margin:10px 0; display:grid; gap:6px; justify-items:start; }
+.start-label { font-weight:800; font-size:15px; text-transform:uppercase; letter-spacing:.04em; } .start-title { font-size:20px; font-weight:700; }
+.start button.who.me { font-size:17px; padding:8px 18px; }
+/* When a colour, a tile or a person is picked, the list of those jobs takes the whole width. */
+main.focus { grid-template-columns: 1fr !important; } main.focus #s0, main.focus #s1 { display:none !important; } main.focus #s2 { display:block !important; }
+main.focus #tasks { display:grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap:10px; align-items:start; } main.focus #tasks .card { margin-bottom:0; }
+main.focus #tasksHead { font-size:20px; color:var(--ink); }
