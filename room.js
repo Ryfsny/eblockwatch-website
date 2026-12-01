@@ -41,6 +41,14 @@ const hooks = {
   onAgreeStep: (x) => run(() => api.agreeStep(x.id), "Your tick is recorded."),
   onApprove: (t) => run(() => api.post({ kind: "approval", title: "Approved to build and test", replyTo: t.id }), "Recorded."),
   onBox: (text) => run(() => api.post({ kind: "advice", title: ("MacGyver: " + text).slice(0, 160), body: text }), "In the MacGyver box."),
+  // THE THINK TANK IN THE BOX (Andre, 1 Dec): a reply under an entry; closing an answered question; and the OK that sends
+  // a solution to triage as a job. The job is written by the person whose OK it is, so their yes is already counted.
+  // Architecture (Mariel's OK) is a build job and goes through the build approvals; anything else (Andre's OK) is a design job.
+  onBoxReply: (m, text) => run(() => api.post({ kind: "advice", title: ("Reply: " + text).slice(0, 160), body: text, replyTo: m.id }), "Added under the entry."),
+  onBoxClose: (m) => run(() => api.post({ kind: "advice", title: "Closed: answered", body: "Answered. No job needed.", replyTo: m.id }), "Closed."),
+  onBoxJob: (m, a, okBy) => run(() => api.post({ kind: "task", title: String(m.body || m.title).replace(/^MacGyver:\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 150),
+    body: ("From the MacGyver box, entry " + m.id + ".\n\nThe problem:\n" + (m.body || m.title) + "\n\nClaude's answer:\n" + (a.body || a.title)).slice(0, 3900),
+    replyTo: m.id, assignedTo: "claude", category: okBy === "mariel" ? "test_build" : "design" }), "It is a job now. Claude files it under its layer."),
   onDue: (t, eta) => run(() => api.due(t.id, eta), "Date set."),
   onTileEta: (tile, eta) => run(() => api.eta(tile.key, eta), "Date set."),
   onTick: (x, state) => run(() => api.tick(x.id, state), state === "done" ? "Ticked." : state === "dropped" ? "Dropped." : "Unticked."),

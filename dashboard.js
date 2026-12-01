@@ -17,6 +17,8 @@
   ];
   const MARIEL_MAY = ["design", "marketing", "template_message", "test_build"];
   const STEPS = [0, 25, 50, 75, 100];
+  const openBox = new Set(); // which MacGyver entries are unfolded; they stay unfolded while the page redraws
+  const OK_BY = /^Answer for (Andre|Mariel) to OK/i; // Claude's answer says whose OK it needs: architecture is Mariel's, the rest Andre's
   let openWhatNow = null; // whose What now? card is open; it stays open while the page redraws
   // Andre, 1 Dec 2026: every task is discussed before it is built. The think tank asks the five W's, in this order.
   const WS = [
@@ -274,30 +276,72 @@
   function macgyverBox(data, c, opts) {
     const wrap = el("div", "macgyver");
     const form = el("form", "macgyver-form"), input = el("input"), go = el("button", "main", "Drop it in");
-    input.maxLength = 1500; input.required = true; input.placeholder = "A problem, a fix, an adjustment. Drop it here.";
+    input.maxLength = 1500; input.required = true; input.placeholder = "A problem or a question. Drop it here: Claude answers under it.";
     go.type = "submit";
     form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBox) return; go.disabled = true; opts.onBox(v); };
     form.append(el("span", "macgyver-label", "🧰 MacGyver box"), input, go);
     wrap.append(form);
     // THE BOX IS AN INDEX (Andre, 1 Dec): "as soon as [it] has been triaged, it mustn't disappear... It must fall in under a
     // listing of color of where those problems are... once they turn green, the problem is solved." Every entry stays.
-    // Not sorted yet: amber. Sorted: the colour of the job it became, and a tap brings that job up. Solved: green, at the bottom.
-    const items = data.box || (data.messages || []).filter((m) => m.kind === "advice" && /^MacGyver:/i.test(m.title || ""));
+    // THE BOX IS A THINK TANK, AND THE LINE TO CLAUDE (Andre, 1 Dec): "Claude should answer the stuff that goes into the
+    // MacGyver room... it comes back as an answer in the MacGyver box. And then from there, it is discussed... if it's
+    // architectural, then Mariel should okay it. And if it's anything else, I should also okay it... then we hit the button
+    // and it goes to triage to a spot." So under every entry: Claude's answer, the talk about it, and one button for the
+    // person whose OK it is. The button makes it a job. Colours: amber while Claude owes an answer, red while it waits for a
+    // person's OK, then the colour of its job, green when solved or answered.
+    const all = data.box || (data.messages || []).filter((m) => m.kind === "advice" && /^MacGyver:/i.test(m.title || ""));
+    const items = all.filter((m) => !m.reply_to && /^MacGyver:/i.test(m.title || ""));
     if (items.length) {
+      const person = (w) => w === "andre" || w === "mariel", flat = (x) => String(x.body || x.title || "").replace(/\s+/g, " ").trim();
       const rows = items.map((m) => {
-        const jobs = c.tasks.filter((t) => t.reply_to === m.id), live = jobs.filter((t) => !t.finished);
+        const thread = all.filter((x) => Number(x.reply_to) === Number(m.id)).sort((x, y) => x.id - y.id);
+        const jobs = c.tasks.filter((t) => Number(t.reply_to) === Number(m.id)), live = jobs.filter((t) => !t.finished);
         const job = live.slice().sort((x, y) => RANK[y.robot] - RANK[x.robot])[0] || jobs[0] || null;
-        const robot = !jobs.length ? "amber" : live.length ? worst(live.map((t) => t.robot)) : "green";
-        return { m, job, robot, says: !jobs.length ? "to be sorted" : robot === "green" && !live.length ? "solved" : `job #${job.id}: ${job.need}` };
+        const lastClaude = thread.filter((x) => x.author === "claude").pop() || null, lastPerson = thread.filter((x) => person(x.author)).pop() || null;
+        const answer = thread.filter((x) => x.author === "claude" && OK_BY.test(x.title || "")).pop() || null;
+        const okBy = answer ? OK_BY.exec(answer.title)[1].toLowerCase() : null;
+        const closed = thread.some((x) => person(x.author) && /^Closed:/i.test(x.title || ""));
+        const owesClaude = !lastClaude || (lastPerson && lastPerson.id > lastClaude.id);
+        let robot, says, canOk = false;
+        if (jobs.length) { robot = live.length ? worst(live.map((t) => t.robot)) : "green"; says = live.length ? `job #${job.id}: ${job.need}` : "solved"; }
+        else if (closed) { robot = "green"; says = "answered"; }
+        else if (owesClaude) { robot = "amber"; says = "Claude to answer"; }
+        else if (answer) { robot = "red"; says = `${NAMES[okBy]} to OK`; canOk = true; }
+        else { robot = "amber"; says = "being discussed"; }
+        return { m, thread, job, robot, says, answer, okBy, canOk, closed };
       }).sort((x, y) => RANK[y.robot] - RANK[x.robot] || y.m.id - x.m.id);
       const n = (k) => rows.filter((r) => r.robot === k).length, sum = el("div", "macgyver-sum");
-      for (const [k, word] of [["red", "need a person"], ["amber", "being sorted or worked"], ["green", "solved"]]) { const i = el("span", "legend-item"); i.append(dot(k), el("strong", "", String(n(k))), el("span", "", " " + word)); sum.append(i); }
+      for (const [k, word] of [["red", "need a person"], ["amber", "with Claude or being worked"], ["green", "solved"]]) { const i = el("span", "legend-item"); i.append(dot(k), el("strong", "", String(n(k))), el("span", "", " " + word)); sum.append(i); }
       const line = (r) => {
-        const row = el(r.job ? "button" : "div", "macgyver-item"); if (r.job) { row.type = "button"; row.onclick = () => opts.onPick("__task_" + r.job.id); }
-        row.style.borderColor = LIT[r.robot]; row.style.background = tint(r.robot);
-        const words = String(r.m.body || r.m.title.replace(/^MacGyver:\s*/i, "")).replace(/\s+/g, " ");
+        const box = el("details", "macgyver-thread"); box.open = openBox.has(r.m.id); box.ontoggle = () => { if (box.open) openBox.add(r.m.id); else openBox.delete(r.m.id); };
+        const row = el("summary", "macgyver-item"); row.style.borderColor = LIT[r.robot]; row.style.background = tint(r.robot);
+        const words = flat(r.m).replace(/^MacGyver:\s*/i, "");
         row.append(dot(r.robot), el("span", "macgyver-text", `${NAMES[r.m.author] || r.m.author}: ${words.length > 160 ? words.slice(0, 157) + "..." : words}`), el("span", "macgyver-says", (r.robot === "green" ? "✓ " : r.job ? "→ " : "") + r.says));
-        return row;
+        const inside = el("div", "macgyver-talk");
+        const said = (who, text, cls) => { const d = el("div", "macgyver-said" + (cls ? " " + cls : "")); d.append(el("strong", "", (NAMES[who] || who) + ": "), el("span", "", text)); return d; };
+        inside.append(said(r.m.author, String(r.m.body || r.m.title).replace(/^MacGyver:\s*/i, "")));
+        for (const x of r.thread) {
+          if (/^Closed:/i.test(x.title || "")) inside.append(said(x.author, "closed it: answered, no job needed.", "closed"));
+          else inside.append(said(x.author, String(x.body || x.title), x.author === "claude" ? "claude" + (r.answer && x.id === r.answer.id ? " answer" : "") : ""));
+        }
+        if (r.job) { const go = el("button", "main small", `Open job #${r.job.id}`); go.type = "button"; go.onclick = () => opts.onPick("__task_" + r.job.id); inside.append(go); }
+        else if (!r.closed) {
+          const form = el("form", "macgyver-form reply"), input = el("input"), send = el("button", "small", "Reply");
+          input.maxLength = 1500; input.required = true; input.placeholder = "Reply, or ask more. Claude answers here."; send.type = "submit";
+          form.onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (!v || !opts.onBoxReply) return; send.disabled = true; opts.onBoxReply(r.m, v); };
+          form.append(input, send);
+          const acts = el("div", "row macgyver-acts");
+          if (r.canOk) {
+            const ok = el("button", "main", opts.who === r.okBy ? "✔ OK: send it to triage" : `${NAMES[r.okBy]} to OK`); ok.type = "button"; ok.disabled = opts.who !== r.okBy || !opts.onBoxJob;
+            if (ok.disabled) ok.title = `Only ${NAMES[r.okBy]} can OK this one.`;
+            ok.onclick = () => { ok.disabled = true; opts.onBoxJob(r.m, r.answer, r.okBy); };
+            acts.append(ok);
+          }
+          if (person(opts.who) && opts.onBoxClose) { const done = el("button", "small", "Answered: close it"); done.type = "button"; done.onclick = () => { done.disabled = true; opts.onBoxClose(r.m); }; acts.append(done); }
+          inside.append(form, acts);
+        }
+        box.append(row, inside);
+        return box;
       };
       const list = el("div", "macgyver-list");
       // The diagrams stay near the top: the five most urgent entries show, the rest fold away under "more".
