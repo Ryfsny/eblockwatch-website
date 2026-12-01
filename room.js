@@ -13,8 +13,9 @@ let who = null, seen = "", armed = null, factor = null, timer = null, idle = nul
 // HOW LONG A SIGN-IN LASTS. 0 (as built 28 Nov): nothing is kept in the browser, closing or reloading the page signs you
 // out, and so do 30 minutes without a touch. 24 (Andre's wish of 1 Dec, "logging in once every 24 hours"): the sign-in is
 // kept in this browser for 24 hours, reloads and idle time included, then it asks again. The 6-digit code is still asked
-// at every sign-in. This stays 0 until Andre has confirmed the change in his own words.
-const STAY_SIGNED_IN_HOURS = 0;
+// at every sign-in. Andre confirmed it on 1 Dec 2026 ("Yes, 24 hours"), knowing that an unlocked Mac or phone is then in
+// the room as that person for the day. To go back to the stricter way, set this to 0 and publish.
+const STAY_SIGNED_IN_HOURS = 24;
 const STAY_MS = STAY_SIGNED_IN_HOURS * 60 * 60 * 1000, SINCE = "eblockwatch-room-since";
 const sb = window.supabase.createClient(URL_, PUBLIC_KEY, { auth: { persistSession: STAY_MS > 0, autoRefreshToken: true, detectSessionInUrl: false } });
 async function ok(promise) { const { data, error } = await promise; if (error) throw new Error(error.message); return data; }
