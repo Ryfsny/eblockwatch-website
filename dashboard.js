@@ -99,12 +99,15 @@
       // A task filed under "Rules and notices" is not a job: nobody is waited for.
       const owner0 = f.owner || t.assigned_to, isRule = f.tile === "rules";
       const connected = (w) => !AIS.includes(w) || w === "claude" || !!(data.checks && data.checks[w]);
+      const isBuild = t.category === "test_build" || t.category === "live";
       const workDone = kept.length ? open.length === 0 : ((p && p.percent >= 100) || /^reported|^live,/.test(st));
       let waiting = [], why = "";
       if (stopped || finished || isRule) waiting = [];
       else if (!counted) { waiting = ["andre", "mariel"].filter((w) => !opened.has(w)); why = "needs a yes"; }
-      else if (st === "waiting for Andre") { waiting = ["andre"]; why = "needs approval"; }
-      else if (st === "waiting for approval") { waiting = ["mariel"]; why = "needs approval"; }
+      // Mariel and Andre, 1 Dec: an analysis or design job needs no approval to go live; nothing of it goes live. Once both
+      // have said yes it is simply worked. Only a job that builds or changes the system (test_build, live) waits for an approval.
+      else if (isBuild && st === "waiting for Andre") { waiting = ["andre"]; why = "needs approval to build"; }
+      else if (isBuild && st === "waiting for approval") { waiting = ["mariel"]; why = "needs approval to build"; }
       else if (open.length) { waiting = people2(open.map((x) => x.owner)); why = "step to do"; }
       else if (pending.length) { waiting = ["andre", "mariel"].filter((w) => pending.some((x) => !x.agreedBy.has(w))); why = "extra to tick in"; }
       else if (!workDone && !done) { waiting = people2([owner0]); why = AIS.includes(owner0) ? "being worked on" : "to do"; }
