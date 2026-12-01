@@ -92,23 +92,35 @@
       const eta = (data.due || {})[t.id] || null, dateRobot = finished ? "green" : zone(eta, t.created_at, today);
       // WHO IT WAITS FOR (Andre, 1 Dec): one, two or three names next to the colour. Click Done and your name leaves.
       const people2 = (xs) => [...new Set(xs.flatMap((w) => w === "both" ? ["andre", "mariel"] : [w]))];
+      // TRIAGE (1 Dec, after Andre: "you haven't triaged this properly"). A job waits for whoever holds it:
+      //  - not yet agreed by both: the one whose yes is missing;
+      //  - work not finished: its owner (a person: red; an AI: amber; an AI that is not connected to the room: red, for Andre);
+      //  - work finished: the two sign-offs. Finished means every step ticked, or the owner set 100%, or it is reported or live.
+      // A task filed under "Rules and notices" is not a job: nobody is waited for.
+      const owner0 = f.owner || t.assigned_to, isRule = f.tile === "rules";
+      const connected = (w) => !AIS.includes(w) || w === "claude" || !!(data.checks && data.checks[w]);
+      const workDone = kept.length ? open.length === 0 : ((p && p.percent >= 100) || /^reported|^live,/.test(st));
       let waiting = [], why = "";
-      if (stopped || finished) waiting = [];
+      if (stopped || finished || isRule) waiting = [];
       else if (!counted) { waiting = ["andre", "mariel"].filter((w) => !opened.has(w)); why = "needs a yes"; }
       else if (st === "waiting for Andre") { waiting = ["andre"]; why = "needs approval"; }
       else if (st === "waiting for approval") { waiting = ["mariel"]; why = "needs approval"; }
       else if (open.length) { waiting = people2(open.map((x) => x.owner)); why = "step to do"; }
       else if (pending.length) { waiting = ["andre", "mariel"].filter((w) => pending.some((x) => !x.agreedBy.has(w))); why = "extra to tick in"; }
-      else if (!kept.length && !done && AIS.includes(f.owner || t.assigned_to) && !/reported|live/.test(st)) { waiting = [f.owner || t.assigned_to]; why = "being worked on"; }
-      else if (!done) { waiting = ["andre", "mariel"].filter((w) => !signed.has(w)); why = st === "reported by Claude" ? "test and sign off" : "sign off"; }
+      else if (!workDone && !done) { waiting = people2([owner0]); why = AIS.includes(owner0) ? "being worked on" : "to do"; }
+      else if (!done) { waiting = ["andre", "mariel"].filter((w) => !signed.has(w)); why = "finished: sign off"; }
       else { waiting = ["andre", "mariel"].filter((w) => !hit.has(w)); why = "sign off Bullseye"; }
+      // An AI that is not connected to the room cannot do anything: the job is stuck until Andre connects it or gives it away.
+      const stuck = waiting.filter((w) => !connected(w));
+      if (stuck.length) { waiting = ["andre"]; why = `${NAMES[stuck[0]]} is not connected: connect it or give the job away`; }
       // THE ROBOT (Andre, 1 Dec, his second and final word on red): "Red is somebody's asked me to do something and it
       // needs to be done before they can carry on working... Permissions is a red." RED: the job waits for a person
       // (Andre or Mariel), or it is stopped, late or has a bug. AMBER: in progress, nobody waiting on a person: an AI is
       // working, or a tile or a date is still to be chosen. GREEN: on plan, or done.
       const needsPerson = waiting.some((w) => w === "andre" || w === "mariel");
       let robot = "green", need = "on plan";
-      if (stopped) { robot = "red"; need = st; }
+      if (isRule) { robot = "green"; need = "rule or notice, not a job"; }
+      else if (stopped) { robot = "red"; need = st; }
       else if (finished) { robot = "green"; need = "done"; }
       else if (overdue || dateRobot === "red") { robot = "red"; need = "late"; }
       else if (bugOpen) { robot = "red"; need = "bug open"; }
@@ -117,37 +129,38 @@
       else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
       else if (!eta) { robot = "amber"; need = "set a date"; }
       else if (dateRobot === "amber") { robot = "amber"; need = "due soon"; }
-      return { ...t, robot, need, eta, dateRobot, waiting, finished, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
+      return { ...t, robot, need, eta, dateRobot, waiting, finished, isRule, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
         steps, kept, bKept, pending, total, bTotal, openSteps: open.length, nextStep: open[0] || null, opened, signed, hit, counted, done, bullseye, bullseyeDone,
         percent, setByHand: !!p && !kept.length, note: p ? p.note : "" };
     });
-    const proposed = tasks.filter((t) => !t.stopped && !t.counted);
-    const live = tasks.filter((t) => !t.stopped && t.counted);
+    const jobs = tasks.filter((t) => !t.isRule);
+    const proposed = jobs.filter((t) => !t.stopped && !t.counted);
+    const live = jobs.filter((t) => !t.stopped && t.counted);
     const count = (xs) => ({ red: xs.filter((t) => t.robot === "red").length, amber: xs.filter((t) => t.robot === "amber").length, green: xs.filter((t) => t.robot === "green").length });
     const tiles = (data.tiles || []).map((tile) => {
-      const all = tasks.filter((t) => t.tile === tile.key), mine = all.filter((t) => !t.stopped && t.counted);
+      const all = tasks.filter((t) => t.tile === tile.key), mine = all.filter((t) => !t.stopped && t.counted && !t.isRule);
       const percent = avg(mine.map((t) => t.percent));
       // The tile's robot: the worst light among its tasks; red too when its ETA has passed and it is not finished.
       const complete = all.length > 0 && all.every((t) => t.finished);
       const first = all.map((t) => t.created_at).filter(Boolean).sort()[0];
       const dateRobot = complete ? "green" : zone(tile.eta, first, today);
       // No grey (Andre, 1 Dec): a tile with nothing agreed yet, or with no date, has something to be done, so amber.
-      let robot = complete ? "green" : worst([...all.map((t) => t.robot), dateRobot || "amber", all.length ? "green" : "amber"]);
-      return { ...tile, tasks: all, counts: count(all), robot, dateRobot, open: mine.filter((t) => t.percent < 100).length, done: mine.filter((t) => t.percent === 100).length,
+      let robot = complete || tile.key === "rules" ? "green" : worst([...all.map((t) => t.robot), dateRobot || "amber", all.length ? "green" : "amber"]);
+      return { ...tile, tasks: all, counts: count(all.filter((t) => !t.isRule)), robot, dateRobot, open: mine.filter((t) => t.percent < 100).length, done: mine.filter((t) => t.percent === 100).length,
         percent, bullseye: avg(mine.filter((t) => t.bullseye != null).map((t) => t.bullseye)) };
     });
-    const unfiled = tasks.filter((t) => !t.tile && !t.stopped);
+    const unfiled = jobs.filter((t) => !t.tile && !t.stopped);
     const bands = BANDS.map((b) => {
       const mine = tiles.filter((t) => t.band === b.key && t.percent != null), all = tiles.filter((t) => t.band === b.key);
       return { ...b, tiles: all, robot: worst(all.map((t) => t.robot)), percent: avg(mine.map((t) => t.percent)) };
     });
     const withTasks = tiles.filter((t) => t.percent != null), withB = tiles.filter((t) => t.bullseye != null);
     const pyramid = { percent: avg(withTasks.map((t) => t.percent)), bullseye: avg(withB.map((t) => t.bullseye)), counted: withTasks.length, bands,
-      robot: worst([...tiles.map((t) => t.robot), ...tasks.map((t) => t.robot)]), counts: count(tasks) };
+      robot: worst([...tiles.map((t) => t.robot), ...jobs.map((t) => t.robot)]), counts: count(jobs) };
     const people = {};
     for (const who of PEOPLE) {
       // What is in a person's box: what they own, and what waits for their own yes or sign-off. Emergencies first.
-      const mine = tasks.filter((t) => owns(t, who) || waitsFor(t, who));
+      const mine = jobs.filter((t) => t.waiting.includes(who) || owns(t, who));
       const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => (b.waiting.includes(who) ? 1 : 0) - (a.waiting.includes(who) ? 1 : 0) || RANK[b.robot] - RANK[a.robot] || a.id - b.id);
       people[who] = { who, name: NAMES[who], total: mine.length, done: mine.length - open.length, open: open.length, counts: count(open), robot: open.length ? worst(open.map((t) => t.robot)) : "green",
         percent: mine.length ? Math.round((mine.length - open.length) * 100 / mine.length) : null, next: open[0] || null, list: open };
@@ -155,13 +168,7 @@
     return { tasks, live, proposed, tiles, unfiled, pyramid, people };
   }
   // Whose box a task sits in. "Both" holds the two-approval work: owned by both, or built and waiting for both to test.
-  function owns(t, who) {
-    if (who === "both") return t.owner === "both" || t.status === "reported by Claude";
-    if (t.owner === who) return true;
-    if (who === "andre" && (t.status === "waiting for Andre" || t.status === "approved for live by Andre")) return true;
-    if (who === "mariel" && t.status === "waiting for approval" && MARIEL_MAY.includes(t.category)) return true;
-    return false;
-  }
+  function owns(t, who) { return t.owner === who || (t.owner === "both" && (who === "andre" || who === "mariel" || who === "both")); }
 
   // What waits for this person's own yes: a task they have not yet agreed to, or one ready for their sign-off.
   function waitsFor(t, who) {
@@ -321,8 +328,9 @@
     const b = el("button", "tile" + (picked ? " on" : ""));
     b.type = "button"; b.style.background = tint(tile.robot);
     const foot = el("div", "tile-count");
-    if (tile.tasks.length) foot.append(countsRow(tile.counts)); else foot.append(el("span", "", "nothing yet"));
-    if (tile.key !== "__unfiled") foot.append(dateChip(tile.eta, tile.dateRobot));
+    if (tile.key === "rules") foot.append(el("span", "", `${tile.tasks.length} kept here, off the board`));
+    else if (tile.tasks.length) foot.append(countsRow(tile.counts)); else foot.append(el("span", "", "nothing yet"));
+    if (tile.key !== "__unfiled" && tile.key !== "rules") foot.append(dateChip(tile.eta, tile.dateRobot));
     if (tile.bullseye != null) foot.append(el("span", "", ` bullseye ${tile.bullseye}%`));
     b.append(robotIcon(tile.robot), el("div", "tile-name", tile.name), el("div", "tile-goal", tile.goal), el("div", "tile-pct", pct(tile.percent)), foot);
     b.onclick = () => onPick(tile.key);
