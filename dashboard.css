@@ -74,3 +74,4 @@ button.who.me { background:var(--accent); border-color:var(--accent); color:var(
 main.focus { grid-template-columns: 1fr !important; } main.focus #s0, main.focus #s1 { display:none !important; } main.focus #s2 { display:block !important; }
 main.focus #tasks { display:grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap:10px; align-items:start; } main.focus #tasks .card { margin-bottom:0; }
 main.focus #tasksHead { font-size:20px; color:var(--ink); }
+.light-you { background:#111; color:#fff; border-radius:999px; padding:2px 10px; font-size:13px; }

@@ -110,7 +110,7 @@ async function load(force) {
   fill("marielLog", all.filter((m) => m.kind === "approval" && m.author === "mariel").reverse().map((a) => marielCard(a, tasks.find((t) => t.id === a.reply_to))), "Mariel has approved nothing yet.");
   $("checks").textContent = "Last check-in: " + ["grok","claude","chatgpt"].map((w) => `${NAMES[w]} ${data.checks?.[w] ? when(data.checks[w]) : "not yet"}`).join(" · ");
   let shown = tasks, head = "Tasks";
-  const pl = dash ? Dashboard.pickList(dash, picked) : null;
+  const pl = dash ? Dashboard.pickList(dash, picked, who) : null;
   if (pl) { shown = pl.order.map((id) => tasks.find((x) => x.id === id)).filter(Boolean); head = pl.head; }
   document.querySelector("main").classList.toggle("focus", !!pl);
   $("tasksHead").textContent = head;

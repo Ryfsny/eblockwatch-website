@@ -42,7 +42,7 @@
   // it's an emergency." Green = going to plan. Amber = something to be done. Red = an emergency. Pictures before words.
   const LIT = { green: "#2e9e5b", amber: "#e8a700", red: "#d9432f", none: "#aab3bf" };
   const TINT = { green: GREEN, amber: AMBER, red: RED, none: GREY };
-  const SAYS = { green: "On plan", amber: "To do", red: "Emergency" };
+  const SAYS = { green: "On plan", amber: "In progress", red: "Needs a person" };
   const AIS = ["claude", "chatgpt", "grok"];
   // THE DATE'S OWN COLOUR (Andre, 1 Dec): the time to the ETA is divided into green, amber and red. Red: the date has
   // passed. Amber: the last third of the time (the last 7 days when no start is known). Green: time in hand.
@@ -88,37 +88,35 @@
       const bugOpen = steps.some((x) => x.kind === "bug" && x.state === "open");
       const missing = ["andre", "mariel"].filter((w) => !opened.has(w)).map((w) => NAMES[w]).join(" and ");
       const st = t.status || "";
-      let robot = "green", need = "on plan";
-      if (stopped) { robot = "red"; need = st; }
-      else if (overdue) { robot = "red"; need = "overdue"; }
-      else if (bugOpen) { robot = "red"; need = "bug open"; }
-      else if (bullseyeDone || (done && !bKept.length)) { robot = "green"; need = "done"; }
-      else if (!counted) { robot = "amber"; need = "needs a yes: " + missing; }
-      else if (/^waiting/.test(st)) { robot = "amber"; need = "needs approval"; }
-      else if (st === "reported by Claude") { robot = "amber"; need = "test and approve"; }
-      else if (pending.length) { robot = "amber"; need = "extra waiting for both"; }
-      else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
-      else if ((kept.length || done) && open.length === 0) { robot = "amber"; need = done ? "sign off Bullseye" : "sign off"; }
       const finished = !stopped && (bullseyeDone || (done && !bKept.length));
-      // The date: every job has an ETA, and the date has its own colour.
       const eta = (data.due || {})[t.id] || null, dateRobot = finished ? "green" : zone(eta, t.created_at, today);
-      if (!finished && !stopped) {
-        if (dateRobot === "red" && robot !== "red") { robot = "red"; need = "late"; }
-        else if (dateRobot === "amber" && robot === "green") { robot = "amber"; need = "due soon"; }
-        else if (!eta && robot === "green") { robot = "amber"; need = "set a date"; }
-      }
       // WHO IT WAITS FOR (Andre, 1 Dec): one, two or three names next to the colour. Click Done and your name leaves.
       const people2 = (xs) => [...new Set(xs.flatMap((w) => w === "both" ? ["andre", "mariel"] : [w]))];
-      let waiting = [];
+      let waiting = [], why = "";
       if (stopped || finished) waiting = [];
-      else if (!counted) waiting = ["andre", "mariel"].filter((w) => !opened.has(w));
-      else if (st === "waiting for Andre") waiting = ["andre"];
-      else if (st === "waiting for approval") waiting = ["mariel"];
-      else if (open.length) waiting = people2(open.map((x) => x.owner));
-      else if (pending.length) waiting = ["andre", "mariel"].filter((w) => pending.some((x) => !x.agreedBy.has(w)));
-      else if (!kept.length && !done && AIS.includes(f.owner || t.assigned_to) && !/reported|live/.test(st)) waiting = [f.owner || t.assigned_to];
-      else if (!done) waiting = ["andre", "mariel"].filter((w) => !signed.has(w));
-      else waiting = ["andre", "mariel"].filter((w) => !hit.has(w));
+      else if (!counted) { waiting = ["andre", "mariel"].filter((w) => !opened.has(w)); why = "needs a yes"; }
+      else if (st === "waiting for Andre") { waiting = ["andre"]; why = "needs approval"; }
+      else if (st === "waiting for approval") { waiting = ["mariel"]; why = "needs approval"; }
+      else if (open.length) { waiting = people2(open.map((x) => x.owner)); why = "step to do"; }
+      else if (pending.length) { waiting = ["andre", "mariel"].filter((w) => pending.some((x) => !x.agreedBy.has(w))); why = "extra to tick in"; }
+      else if (!kept.length && !done && AIS.includes(f.owner || t.assigned_to) && !/reported|live/.test(st)) { waiting = [f.owner || t.assigned_to]; why = "being worked on"; }
+      else if (!done) { waiting = ["andre", "mariel"].filter((w) => !signed.has(w)); why = st === "reported by Claude" ? "test and sign off" : "sign off"; }
+      else { waiting = ["andre", "mariel"].filter((w) => !hit.has(w)); why = "sign off Bullseye"; }
+      // THE ROBOT (Andre, 1 Dec, his second and final word on red): "Red is somebody's asked me to do something and it
+      // needs to be done before they can carry on working... Permissions is a red." RED: the job waits for a person
+      // (Andre or Mariel), or it is stopped, late or has a bug. AMBER: in progress, nobody waiting on a person: an AI is
+      // working, or a tile or a date is still to be chosen. GREEN: on plan, or done.
+      const needsPerson = waiting.some((w) => w === "andre" || w === "mariel");
+      let robot = "green", need = "on plan";
+      if (stopped) { robot = "red"; need = st; }
+      else if (finished) { robot = "green"; need = "done"; }
+      else if (overdue || dateRobot === "red") { robot = "red"; need = "late"; }
+      else if (bugOpen) { robot = "red"; need = "bug open"; }
+      else if (needsPerson) { robot = "red"; need = why; }
+      else if (waiting.length) { robot = "amber"; need = why; }
+      else if (!f.tile) { robot = "amber"; need = "choose a tile"; }
+      else if (!eta) { robot = "amber"; need = "set a date"; }
+      else if (dateRobot === "amber") { robot = "amber"; need = "due soon"; }
       return { ...t, robot, need, eta, dateRobot, waiting, finished, tile: f.tile || null, owner: f.owner || t.assigned_to, stopped, ws, answered: WS.filter((w) => ws[w.key]).length,
         steps, kept, bKept, pending, total, bTotal, openSteps: open.length, nextStep: open[0] || null, opened, signed, hit, counted, done, bullseye, bullseyeDone,
         percent, setByHand: !!p && !kept.length, note: p ? p.note : "" };
@@ -150,7 +148,7 @@
     for (const who of PEOPLE) {
       // What is in a person's box: what they own, and what waits for their own yes or sign-off. Emergencies first.
       const mine = tasks.filter((t) => owns(t, who) || waitsFor(t, who));
-      const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => RANK[b.robot] - RANK[a.robot] || a.id - b.id);
+      const open = mine.filter((t) => !(t.robot === "green" && t.need === "done")).sort((a, b) => (b.waiting.includes(who) ? 1 : 0) - (a.waiting.includes(who) ? 1 : 0) || RANK[b.robot] - RANK[a.robot] || a.id - b.id);
       people[who] = { who, name: NAMES[who], total: mine.length, done: mine.length - open.length, open: open.length, counts: count(open), robot: open.length ? worst(open.map((t) => t.robot)) : "green",
         percent: mine.length ? Math.round((mine.length - open.length) * 100 / mine.length) : null, next: open[0] || null, list: open };
     }
@@ -227,20 +225,22 @@
   }
   // THE WAY IN (Andre, 1 Dec): "look for all the red dots and go and click on the red dots". Three big buttons, one per
   // colour, each with its number. Click one and the list below shows only those jobs, emergencies first.
-  function lightsBar(counts, picked, onPick) {
+  function lightsBar(counts, picked, onPick, yours) {
     const bar = el("div", "lights");
     for (const k of ["red", "amber", "green"]) {
       const b = el("button", "light" + (picked === "__robot_" + k ? " on" : "")); b.type = "button"; b.style.background = tint(k); b.style.borderColor = LIT[k];
       const d = dot(k); d.classList.add("big"); b.append(d, el("span", "light-n", String(counts[k])), el("span", "light-t", SAYS[k]));
+      if (k === "red" && yours) b.append(el("span", "light-you", `${yours} need you`));
       b.onclick = () => onPick(picked === "__robot_" + k ? null : "__robot_" + k);
       bar.append(b);
     }
     return bar;
   }
   // Which jobs a pick shows below, most urgent first, and the heading for them.
-  function pickList(c, picked) {
+  function pickList(c, picked, who) {
     if (!picked) return null;
-    const urgent = (a, b) => RANK[b.robot] - RANK[a.robot] || a.id - b.id;
+    const mine = (t) => t.waiting.includes(who) ? 1 : 0;
+    const urgent = (a, b) => RANK[b.robot] - RANK[a.robot] || mine(b) - mine(a) || a.id - b.id;
     let list, head;
     if (picked === "__unfiled") { list = c.unfiled; head = "No tile yet"; }
     else if (picked.startsWith("__robot_")) { const k = picked.slice(8); list = c.tasks.filter((t) => t.robot === k); head = `${SAYS[k]} (${list.length})`; }
@@ -291,7 +291,7 @@
     for (const k of ["green", "amber", "red"]) { const i = el("span", "legend-item"); i.append(dot(k), el("strong", "", SAYS[k])); row.append(i); }
     const more = el("details", "how"); more.append(el("summary", "", "How it works"));
     for (const line of [
-      "Green: going to plan. Amber: something to be done (a yes, an approval, a sign-off, a tile to choose, a date to set, or nothing agreed yet). Red: an emergency (stopped, late, a bug). The worst light below sets the light above.",
+      "Red: a person must click before work can carry on (a yes, an approval, your step, an extra to tick in, a sign-off), or the job is stopped, late or has a bug. Amber: in progress with nobody waiting on a person (an AI is working, or a tile or a date is still to be chosen). Green: on plan, or done. The worst light below sets the light above.",
       "Dates: every job and every tile has an ETA. The date is green while there is time, amber in the last third of the time (or the last 7 days), red once it has passed.",
       "Names: next to each colour are the names the job is waiting for. Press Done and your name leaves. When no name is left, the job is done.",
       "100% is when every task on the board is signed off by both Andre and Mariel. Nothing is typed: a task is its ticked hours over its total, a tile is the average of its tasks, the target is the average of the tiles that have tasks.",
@@ -356,7 +356,7 @@
     const o = { ...opts, tileName };
     root.replaceChildren();
     const head = el("div", "dash-head");
-    head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick));
+    head.append(robotIcon(c.pyramid.robot, "big"), el("div", "dash-title", pct(c.pyramid.percent)), el("div", "dash-sub", "to the target"), lightsBar(c.pyramid.counts, o.picked, o.onPick, c.tasks.filter((t) => t.robot === "red" && t.waiting.includes(o.who)).length));
     if (c.pyramid.bullseye != null) head.append(el("div", "dash-bull", `Bullseye ${pct(c.pyramid.bullseye)}`));
     root.append(head);
     // START HERE: the signed-in person's most urgent job, with their Done button. Done brings up the next one.
