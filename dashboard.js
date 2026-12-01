@@ -36,7 +36,9 @@
     if (/^approved by/.test(status)) return 25;
     return 0;
   }
-  const colour = (p) => p == null ? "#9aa5b4" : p >= 70 ? "#2e9e5b" : p >= 35 ? "#e0a100" : "#d9432f";
+  // Mariel, 30 Nov (room task 93): say what the colours and levels mean in a legend; labels in black only.
+  const GREEN = "#8fd6a8", AMBER = "#f4d06f", RED = "#f3a599", GREY = "#d3dae3", TARGET = "#a9c9f2", INK = "#111";
+  const colour = (p) => p == null ? GREY : p >= 70 ? GREEN : p >= 35 ? AMBER : RED;
   const avg = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
 
   function compute(data) {
@@ -111,14 +113,14 @@
     py.bands.forEach((b, i) => {
       const y0 = bottom - i * h, y1 = y0 - h, w0 = base * (1 - i / n), w1 = base * (1 - (i + 1) / n);
       const pts = `${cx - w0 / 2},${y0} ${cx + w0 / 2},${y0} ${cx + w1 / 2},${y1} ${cx - w1 / 2},${y1}`;
-      const fill = i === n - 1 ? "#1e5aa8" : colour(b.percent), p = i === n - 1 ? py.percent : b.percent;
-      svg.append(svgEl("polygon", { points: pts, fill, stroke: "#fff", "stroke-width": 3, opacity: .92 }));
+      const fill = i === n - 1 ? TARGET : colour(b.percent), p = i === n - 1 ? py.percent : b.percent;
+      svg.append(svgEl("polygon", { points: pts, fill, stroke: "#fff", "stroke-width": 3 }));
       const y = y0 - h / 2 + 5, inside = w1 > 240;
-      if (inside) svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fff" }, `${b.short} ${pct(p)}`));
+      if (inside) svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, `${b.short} ${pct(p)}`));
       else {
-        svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fff" }, pct(p)));
+        svg.append(svgEl("text", { x: cx, y, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(p)));
         svg.append(svgEl("line", { x1: cx + w0 / 2 + 2, y1: y - 4, x2: cx + base / 2 + 14, y2: y - 4, stroke: "#9aa5b4", "stroke-width": 1 }));
-        svg.append(svgEl("text", { x: cx + base / 2 + 18, y, "font-size": 13, "font-weight": 700, fill }, b.short));
+        svg.append(svgEl("text", { x: cx + base / 2 + 18, y, "font-size": 13, "font-weight": 700, class: "pic-label" }, b.short));
       }
     });
     return svg;
@@ -129,12 +131,23 @@
     const svg = svgEl("svg", { viewBox: `0 0 ${S} ${S}`, role: "img", "aria-label": `Dartboard: ${pct(py.percent)} at the centre` });
     rings.forEach((b, i) => {
       const r = outer - i * step;
-      svg.append(svgEl("circle", { cx: c, cy: c, r, fill: colour(b.percent), stroke: "#fff", "stroke-width": 3, opacity: .9 }));
-      svg.append(svgEl("text", { x: c, y: c - r + step / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#fff" }, `${b.short} ${pct(b.percent)}`));
+      svg.append(svgEl("circle", { cx: c, cy: c, r, fill: colour(b.percent), stroke: "#fff", "stroke-width": 3 }));
+      svg.append(svgEl("text", { x: c, y: c - r + step / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: INK }, `${b.short} ${pct(b.percent)}`));
     });
-    svg.append(svgEl("circle", { cx: c, cy: c, r: 30, fill: "#1e5aa8", stroke: "#fff", "stroke-width": 3 }));
-    svg.append(svgEl("text", { x: c, y: c + 5, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fff" }, pct(py.percent)));
+    svg.append(svgEl("circle", { cx: c, cy: c, r: 30, fill: TARGET, stroke: "#fff", "stroke-width": 3 }));
+    svg.append(svgEl("text", { x: c, y: c + 5, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: INK }, pct(py.percent)));
     return svg;
+  }
+
+  // THE LEGEND (Mariel, room task 93): what each colour means and what each level of the pictures is.
+  function legend() {
+    const box = el("div", "legend");
+    const chip = (c, text) => { const i = el("span", "legend-item"); const sw = el("span", "legend-sw"); sw.style.background = c; i.append(sw, el("span", "", text)); return i; };
+    const colours = el("div", "legend-row"); colours.append(el("strong", "", "Colours:"), chip(GREEN, "70% or more done"), chip(AMBER, "35 to 69%"), chip(RED, "under 35%"), chip(GREY, "no agreed tasks yet"), chip(TARGET, "the target: every task signed off by both"));
+    const levels = el("div", "legend-row"); levels.append(el("strong", "", "Levels:"),
+      el("span", "", "Pyramid from the bottom, dartboard from the outside in: Foundations (system health, back office) → Join and know (member groups, live activity) → Watch and respond (control map, situation room, smart tracking, trips, local crime) → Voice, money, reach (business, marketing and sales, eblockshop) → the target. Each level is the average of its tiles."));
+    box.append(colours, levels);
+    return box;
   }
 
   function tileCard(tile, onPick, picked) {
@@ -195,7 +208,7 @@
     const pics = el("div", "dash-pics");
     const left = el("figure", "pic"); left.append(pyramidSvg(c.pyramid), el("figcaption", "meta", "The one spot: everything ends up here."));
     const right = el("figure", "pic dart"); right.append(dartboardSvg(c.pyramid), el("figcaption", "meta", "The dartboard: the sections are the rings, the target is the centre."));
-    pics.append(left, right); root.append(pics);
+    pics.append(left, right); root.append(pics, legend());
     root.append(el("h2", "", `The fingers: ${c.tiles.length} tiles, each a named small goal with its own percentage. Tap one to see its tasks below.`));
     const grid = el("div", "tiles");
     for (const t of c.tiles) grid.append(tileCard(t, o.onPick, o.picked === t.key));
