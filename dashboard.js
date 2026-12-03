@@ -17,6 +17,7 @@
   ];
   const MARIEL_MAY = ["design", "marketing", "template_message", "test_build"];
   const STEPS = [0, 25, 50, 75, 100];
+  let meetOpen = false; // the 15-minute meeting sheet at the top: stays unfolded while the page redraws
   const openBox = new Set(); // which MacGyver entries are unfolded; they stay unfolded while the page redraws
   const OK_BY = /^Answer for (Andre|Mariel) to OK/i; // Claude's answer says whose OK it needs: architecture is Mariel's, the rest Andre's
   let openWhatNow = null; // whose What now? card is open; it stays open while the page redraws
@@ -56,6 +57,9 @@
     return (e - n) / 864e5 <= 7 ? "amber" : "green";
   }
   const shortDate = (d) => new Date(d + "T12:00:00").toLocaleDateString([], { day: "numeric", month: "short" });
+  // WHEN IT WAS HANDED IN (Andre, 3 Dec): "the time and date of the activity that was handed in ... maybe some things are
+  // getting old". Shown on every MacGyver entry and every line under it. Display only; an unreadable date shows nothing.
+  const whenSaid = (d) => { const t = d ? new Date(d) : null; if (!t || isNaN(t.getTime())) return ""; return t.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); };
   const RANK = { red: 3, amber: 2, green: 1, none: 0 };
   const worst = (xs) => xs.reduce((a, b) => RANK[b || "none"] > RANK[a] ? b : a, "none");
   const tint = (robot) => TINT[robot || "none"];
@@ -325,13 +329,13 @@
         const box = el("details", "macgyver-thread"); box.open = openBox.has(r.m.id); box.ontoggle = () => { if (box.open) openBox.add(r.m.id); else openBox.delete(r.m.id); };
         const row = el("summary", "macgyver-item"); row.style.borderColor = LIT[r.robot]; row.style.background = tint(r.robot);
         const words = flat(r.m).replace(/^MacGyver:\s*/i, "");
-        row.append(dot(r.robot), el("span", "macgyver-text", `${NAMES[r.m.author] || r.m.author}: ${words.length > 160 ? words.slice(0, 157) + "..." : words}`), el("span", "macgyver-says", (r.robot === "green" ? "✓ " : r.job ? "→ " : "") + r.says));
+        row.append(dot(r.robot), el("span", "macgyver-text", `${NAMES[r.m.author] || r.m.author}: ${words.length > 160 ? words.slice(0, 157) + "..." : words}`), el("span", "meta macgyver-when", whenSaid(r.m.created_at)), el("span", "macgyver-says", (r.robot === "green" ? "✓ " : r.job ? "→ " : "") + r.says));
         const inside = el("div", "macgyver-talk");
-        const said = (who, text, cls) => { const d = el("div", "macgyver-said" + (cls ? " " + cls : "")); d.append(el("strong", "", (NAMES[who] || who) + ": "), el("span", "", text)); return d; };
-        inside.append(said(r.m.author, String(r.m.body || r.m.title).replace(/^MacGyver:\s*/i, "")));
+        const said = (who, text, cls, at) => { const d = el("div", "macgyver-said" + (cls ? " " + cls : "")); const w = whenSaid(at); if (w) d.append(el("span", "meta macgyver-when", w + " "), el("span", "", " ")); d.append(el("strong", "", (NAMES[who] || who) + ": "), el("span", "", text)); return d; };
+        inside.append(said(r.m.author, String(r.m.body || r.m.title).replace(/^MacGyver:\s*/i, ""), "", r.m.created_at));
         for (const x of r.thread) {
-          if (/^Closed:/i.test(x.title || "")) inside.append(said(x.author, "closed it: answered, no job needed.", "closed"));
-          else inside.append(said(x.author, String(x.body || x.title), x.author === "claude" ? "claude" + (r.answer && x.id === r.answer.id ? " answer" : "") : ""));
+          if (/^Closed:/i.test(x.title || "")) inside.append(said(x.author, "closed it: answered, no job needed.", "closed", x.created_at));
+          else inside.append(said(x.author, String(x.body || x.title), x.author === "claude" ? "claude" + (r.answer && x.id === r.answer.id ? " answer" : "") : "", x.created_at));
         }
         if (r.job) {
           // AGREE, CLICK, DONE (Andre, 1 Dec): "we say agree with it, and then we click it, and then it's done." The second
@@ -360,6 +364,26 @@
         box.append(row, inside);
         return box;
       };
+      // THE 15-MINUTE MEETING, ONE CLICK FROM THE TOP (Andre, 3 Dec): "the URL there to make the decision is next to the
+      // MacGyver link at the top... once you're in, you're in." Same page, same sign-in: it unfolds the newest sign-off
+      // sheet kept under the "15-minute meeting" label, with the one button that signs it.
+      const meet = rows.find((r) => /15-minute meeting/i.test(r.m.title || ""));
+      if (meet) {
+        const sheet = meet.answer || meet.thread[meet.thread.length - 1] || meet.m;
+        const m = el("details", "macgyver-meet"); m.id = "meeting"; m.open = meetOpen || (typeof location !== "undefined" && location.hash === "#meeting"); m.ontoggle = () => { meetOpen = m.open; };
+        const s = el("summary", ""); s.append(el("strong", "", "🗓 15-minute meeting"), el("span", "meta", ` sheet of ${whenSaid(sheet.created_at)} · ${meet.says}`));
+        const acts = el("div", "row macgyver-acts");
+        if (meet.job) {
+          const yes = ["andre", "mariel"].filter((w) => meet.job.opened.has(w));
+          acts.append(el("span", "meta", yes.length ? `Signed so far: ${yes.map((w) => NAMES[w]).join(" and ")}.` : "Nobody has signed yet."));
+          if (person(opts.who) && !meet.job.opened.has(opts.who) && !meet.job.stopped && opts.onAgree) { const ag = el("button", "main", "✔ I sign off"); ag.type = "button"; ag.onclick = () => { ag.disabled = true; opts.onAgree(meet.job, "start"); }; acts.append(ag); }
+        } else if (meet.canOk) {
+          const ok = el("button", "main", opts.who === meet.okBy ? "✔ I sign off" : `${NAMES[meet.okBy]} signs first`); ok.type = "button"; ok.disabled = opts.who !== meet.okBy || !opts.onBoxJob;
+          ok.onclick = () => { ok.disabled = true; opts.onBoxJob(meet.m, meet.answer, meet.okBy); }; acts.append(ok);
+        }
+        m.append(s, el("div", "macgyver-said claude answer", String(sheet.body || sheet.title)), acts);
+        form.after(m);
+      }
       const list = el("div", "macgyver-list");
       // The diagrams stay near the top: the five most urgent entries show, the rest fold away under "more".
       const openRows = rows.filter((x) => x.robot !== "green");

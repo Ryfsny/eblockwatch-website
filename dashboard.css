@@ -94,3 +94,9 @@ button.macgyver-item { cursor:pointer; } .macgyver-text { flex:1; overflow-wrap:
 .macgyver-said { font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; } .macgyver-said.claude { background:#eef4fb; border-left:4px solid #0b5cad; padding:6px 8px; border-radius:6px; color:#111; } .macgyver-said.answer { border-left-color:#d9432f; }
 .macgyver-said.closed { color:var(--soft); font-style:italic; } .macgyver-form.reply { margin-top:2px; } .macgyver-acts { gap:8px; flex-wrap:wrap; } .macgyver-acts button:disabled { opacity:.6; cursor:not-allowed; }
 .macgyver-how { margin-top:6px; } .macgyver-how ol { margin:6px 0 4px 1.3em; padding:0; display:grid; gap:3px; font-size:15px; } .macgyver-how .macgyver-sum { margin-top:4px; }
+
+/* When an entry was handed in (3 Dec). */
+.macgyver-when { white-space: nowrap; font-variant-numeric: tabular-nums; margin: 0 8px; }
+
+/* The 15-minute meeting sheet, one click from the top (3 Dec). */
+.macgyver-meet { border:2px solid #0b5cad; border-radius:8px; padding:6px 10px; margin:8px 0; } .macgyver-meet > summary { cursor:pointer; font-size:16px; } .macgyver-meet[open] > summary { margin-bottom:6px; }
