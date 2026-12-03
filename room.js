@@ -45,6 +45,7 @@ const hooks = {
   // a solution to triage as a job. The job is written by the person whose OK it is, so their yes is already counted.
   // Architecture (Mariel's OK) is a build job and goes through the build approvals; anything else (Andre's OK) is a design job.
   onBoxReply: (m, text) => run(async () => { await api.post({ kind: "advice", title: ("Reply: " + text).slice(0, 160), body: text, replyTo: m.id }); askClaude(m.id); }, "Added under the entry."),
+  onMeetSign: (m, sheet, it) => run(() => api.post({ kind: "advice", title: ("Signed: sheet " + sheet.id + " item " + it.n + ": " + it.title).slice(0, 160), body: "Signed off in the 15-minute meeting.", replyTo: m.id }), "Your sign-off is recorded."),
   onBoxClose: (m) => run(() => api.post({ kind: "advice", title: "Closed: answered", body: "Answered. No job needed.", replyTo: m.id }), "Closed."),
   onBoxJob: (m, a, okBy) => run(() => api.post({ kind: "task", title: String(m.body || m.title).replace(/^MacGyver:\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 150),
     body: ("From the MacGyver box, entry " + m.id + ".\n\nThe problem:\n" + (m.body || m.title) + "\n\nClaude's answer:\n" + (a.body || a.title)).slice(0, 3900),

@@ -100,3 +100,4 @@ button.macgyver-item { cursor:pointer; } .macgyver-text { flex:1; overflow-wrap:
 
 /* The 15-minute meeting sheet, one click from the top (3 Dec). */
 .macgyver-meet { border:2px solid #0b5cad; border-radius:8px; padding:6px 10px; margin:8px 0; } .macgyver-meet > summary { cursor:pointer; font-size:16px; } .macgyver-meet[open] > summary { margin-bottom:6px; }
+.meet-head { font-weight:700; margin:4px 0 8px; } .meet-count { font-weight:700; } .meet-item { border:1px solid #c9d3df; border-left:6px solid #e08a00; border-radius:8px; padding:8px 10px; margin:8px 0; } .meet-item.both { border-left-color:#1e9e4a; } .meet-title { font-weight:800; font-size:16px; } .meet-line { font-size:15px; margin-top:3px; overflow-wrap:anywhere; } .meet-ticks { gap:14px; margin-top:6px; align-items:center; flex-wrap:wrap; } .meet-yes { color:#1e9e4a; font-weight:800; } .meet-no { color:var(--soft); } .meet-rest { white-space:pre-wrap; font-size:14px; margin-top:8px; }
