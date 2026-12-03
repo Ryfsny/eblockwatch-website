@@ -94,10 +94,3 @@ button.macgyver-item { cursor:pointer; } .macgyver-text { flex:1; overflow-wrap:
 .macgyver-said { font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; } .macgyver-said.claude { background:#eef4fb; border-left:4px solid #0b5cad; padding:6px 8px; border-radius:6px; color:#111; } .macgyver-said.answer { border-left-color:#d9432f; }
 .macgyver-said.closed { color:var(--soft); font-style:italic; } .macgyver-form.reply { margin-top:2px; } .macgyver-acts { gap:8px; flex-wrap:wrap; } .macgyver-acts button:disabled { opacity:.6; cursor:not-allowed; }
 .macgyver-how { margin-top:6px; } .macgyver-how ol { margin:6px 0 4px 1.3em; padding:0; display:grid; gap:3px; font-size:15px; } .macgyver-how .macgyver-sum { margin-top:4px; }
-
-/* When an entry was handed in (3 Dec). */
-.macgyver-when { white-space: nowrap; font-variant-numeric: tabular-nums; margin: 0 8px; }
-
-/* The 15-minute meeting sheet, one click from the top (3 Dec). */
-.macgyver-meet { border:2px solid #0b5cad; border-radius:8px; padding:6px 10px; margin:8px 0; } .macgyver-meet > summary { cursor:pointer; font-size:16px; } .macgyver-meet[open] > summary { margin-bottom:6px; }
-.meet-head { font-weight:700; margin:4px 0 8px; } .meet-count { font-weight:700; } .meet-item { border:1px solid #c9d3df; border-left:6px solid #e08a00; border-radius:8px; padding:8px 10px; margin:8px 0; } .meet-item.both { border-left-color:#1e9e4a; } .meet-title { font-weight:800; font-size:16px; } .meet-line { font-size:15px; margin-top:3px; overflow-wrap:anywhere; } .meet-ticks { gap:14px; margin-top:6px; align-items:center; flex-wrap:wrap; } .meet-yes { color:#1e9e4a; font-weight:800; } .meet-no { color:var(--soft); } .meet-rest { white-space:pre-wrap; font-size:14px; margin-top:8px; }
